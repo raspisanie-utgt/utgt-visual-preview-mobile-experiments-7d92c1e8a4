@@ -1,6 +1,6 @@
 # Тестовый сайт расписания УТЖТ
 
-[Открыть «Снег V5» для 11-А](https://raspisanie-utgt.github.io/utgt-visual-preview-mobile-experiments-7d92c1e8a4/?group=11-%D0%90) · [Основной сайт](https://raspisanie-utgt.github.io/)
+[Открыть «Снег V5.1» для 11-А](https://raspisanie-utgt.github.io/utgt-visual-preview-mobile-experiments-7d92c1e8a4/?group=11-%D0%90) · [Основной сайт](https://raspisanie-utgt.github.io/)
 
 Это публичная площадка для проверки оформления. При первом открытии включён снег с интенсивностью 65%. Кнопка со звездой рядом с выбором темы открывает настройки. Там можно менять интенсивность, отключить накопление или выбрать «Без эффектов». При системном ограничении движения снег не падает.
 

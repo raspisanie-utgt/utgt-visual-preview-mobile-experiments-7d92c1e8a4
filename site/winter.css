@@ -69,12 +69,18 @@
   #lightDemo .room { display:none; }
 }
 html:has(#whiteout[open]) { overflow:hidden; }
+html:has(#whiteout[open]) .appearance-layer { visibility:hidden; }
 #whiteout {
   position:fixed; inset:0; padding:0; margin:0; max-width:none; max-height:none;
   width:100%; height:100%; height:100dvh; border:0; background:transparent;
   color:#fff; user-select:none; -webkit-user-select:none; overflow:hidden; overscroll-behavior:contain;
 }
+/* The wave already animates the entrance. Avoid compositing a second
+   full-screen transform, and skip the page behind the unbroken snow. */
+#whiteout[open], #whiteout[open]::backdrop { animation:none; transform:none; }
 #whiteout::backdrop { background:transparent; }
+#whiteout.arrived:not(.wiping):not(.departing) { background:#102e53; }
+#whiteout.fast-scale canvas { image-rendering:pixelated; }
 #whiteout canvas { display:block; position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
 #whiteout .storm-close {
   position:absolute; right:max(env(safe-area-inset-right),14px); top:max(env(safe-area-inset-top),14px);

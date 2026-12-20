@@ -116,3 +116,21 @@ test('powder and wind increase up to 100% without increasing collision work', ()
   assert.ok(path(storm).x > path(normal).x + 100);
   assert.ok(path(storm).y > path(normal).y * 1.4);
 });
+
+test('powder stays sparse on 4K while preserving the area covered in snow', () => {
+  for (const [w,h] of [[320,568],[390,844],[1366,800],[2560,1440],[3840,2160]]) {
+    const b = S.powderBudget(w,h);
+    assert.ok(b.area <= 950001 && b.size >= 1);
+    assert.ok(Math.abs(b.area*b.size*b.size - w*h) < 1);
+    if (w*h < 950000) assert.equal(b.size,1);
+  }
+});
+
+test('switch resampling once per slow viewport, never for a single dropped frame', () => {
+  const slow = S.scaleGuard();
+  for (const delta of [0,5,.05,.016,.016,.008,.033,.016,1]) assert.equal(slow(delta),false);
+  for (let i=0; i<5; i++) assert.equal(slow(1/30),false);
+  assert.equal(slow(1/30),true);
+  assert.equal(slow(1/30),false);
+  assert.equal(S.scaleGuard()(1/30),false);
+});

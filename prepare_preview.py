@@ -33,7 +33,7 @@ def prepare(root):
            '<script src="whiteout.js" defer></script>\n  <script src="winter.js" defer></script>\n  <script src="appearance.js" defer></script>')
     change(page, '<link rel="stylesheet" href="appearance.css">',
            '<link rel="stylesheet" href="appearance.css">\n  <link rel="stylesheet" href="winter.css">')
-    change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Снег V5 · УТЖТ</title>")
+    change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Снег V5.1 · УТЖТ</title>")
     change(page, '<meta name="apple-mobile-web-app-title" content="УТЖТ">',
            '<meta name="apple-mobile-web-app-title" content="УТЖТ Тест">')
     manifest = site / "manifest.webmanifest"
@@ -65,7 +65,7 @@ def prepare(root):
            '''navigator.serviceWorker.controller &&
       navigator.serviceWorker.controller.scriptURL === new URL("sw.js", location.href).href, reloading = false;''')
     code = app.read_text(encoding="utf-8")
-    code = code.replace('document.title = "Расписание УТЖТ · "', 'document.title = "Тест · Снег V5 · "')
+    code = code.replace('document.title = "Расписание УТЖТ · "', 'document.title = "Тест · Снег V5.1 · "')
     counter = code[code.index("    // Анонимный счётчик устройств"):code.index("    // Проверка интернета для значка")]
     if "fetch(COUNTER" not in counter:
         raise ValueError("Check the demo visit counter")

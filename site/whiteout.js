@@ -3,11 +3,18 @@
 (function(win,doc){
   'use strict';
   const dialog = doc.getElementById('whiteout'), viewport = dialog.querySelector('canvas');
+  // The train at the platform and the landscape are still for most of this
+  // scene. Put just the moving flakes on a smaller transparent surface.
+  const air = doc.createElement('canvas');
+  air.style.pointerEvents = 'none';
+  air.setAttribute('aria-hidden','true');
+  viewport.after(air);
+  const flakes = air.getContext('2d');
   const clear = doc.getElementById('clearSnow'), motion = win.matchMedia('(prefers-reduced-motion: reduce)');
   const pi = Math.PI, clamp = n=>Math.max(0,Math.min(1,n)), smooth=n=>n*n*(3-2*n);
   let c, scene, train, mask, scale, w, h, rail, unit, last, leaving, elapsed;
-  let dust, strokes, pointer, lastPoint, resizePending, reduced, raf = 0;
-  let seed;
+  let dust, strokes, pointer, lastPoint, resizePending, sceneDirty, reduced, raf = 0;
+  let seed, slowScale;
   function rnd() { seed = (1664525*seed + 1013904223)>>>0; return seed / 4294967296; }
   function surface(width,height) {
     const el = doc.createElement('canvas');
@@ -288,8 +295,13 @@
   function rebuild() {
     w=dialog.clientWidth; h=dialog.clientHeight;
     if(!w||!h)return false;
+    slowScale=win.UTGTSnow.scaleGuard();
+    dialog.classList.remove('fast-scale','wiping');
     scale=Math.min(win.devicePixelRatio || 1,2,Math.sqrt(1500000/(w*h)));
     viewport.width=Math.ceil(w*scale); viewport.height=Math.ceil(h*scale);
+    const density=Math.min(1, Math.sqrt(700000/(w*h)));
+    air.width=Math.ceil(w*density); air.height=Math.ceil(h*density);
+    flakes.setTransform(air.width/w,0,0,air.height/h,0,0);
     rail=h*.625;
     unit=Math.min(w/395,h/562);
     seed=74747;
@@ -308,14 +320,10 @@
       return {x:rnd()*w,y:rnd()*h,r:.52+z*z*2.35,v:35+z*99,phase:rnd()*6.28};
     });
     c=viewport.getContext('2d');
-    resizePending=false;
+    resizePending=false; sceneDirty=true;
     return true;
   }
-  function render(t,dt) {
-    if(resizePending&&!rebuild())return;
-    if(!w||!h)return;
-    const enter = reduced ? 1 : smooth(clamp(t/1.26));
-    const exit = leaving==null ? 0 : clamp((t-leaving)/1.28);
+  function paintStation(t,enter,exit) {
     const travelled=smooth(exit);
     const x=w*(.65+1.43*exit*exit);
     c.setTransform(scale,0,0,scale,0,0);
@@ -347,23 +355,43 @@
       box(0,0,w,h,gradient(0,h*(1.09-enter*1.23),0,h*(1.36-enter*1.23),[[0,'#ffffff'],[1,'#f0fcff00']]));
     }
     c.restore();
-    for(const p of dust){
-      if(!reduced) {
-        const v=1+3*(1-enter)+exit*3;
-        p.y=(p.y+dt*v*p.v)%(h+6);
-        p.x=(p.x+dt*v*p.v*(.41+.38*Math.sin(t*.92+p.phase*.36))+w+6)%(w+6);
-      }
-      c.globalAlpha=Math.min(.94,.24+p.r*.25);
-      point(p.x-3,p.y-3,p.r,'#f8fcff');
-    }
-    c.globalAlpha=1;
-    c.globalCompositeOperation='destination-out';
-    if(strokes) c.drawImage(mask,0,0,w,h);
-    if(exit){
+    clearGlass(c,travelled);
+  }
+  // Keep the wiped glass clear on both layers, including behind the plough.
+  function clearGlass(context,travelled) {
+    if(!strokes && !travelled)return;
+    context.globalAlpha=1;
+    context.globalCompositeOperation='destination-out';
+    if(strokes) context.drawImage(mask,0,0,w,h);
+    if(travelled){
       const edge=w*(travelled*1.32-.16);
-      box(0,0,w,h,gradient(edge-w*.15,0,edge+w*.15,0,[[0,'#000'],[1,'#0000']]));
+      const fade=context.createLinearGradient(edge-w*.15,0,edge+w*.15,0);
+      fade.addColorStop(0,'#000');fade.addColorStop(1,'#0000');
+      context.fillStyle=fade;
+      context.fillRect(0,0,w,h);
     }
-    c.globalCompositeOperation='source-over';
+    context.globalCompositeOperation='source-over';
+  }
+  function render(t,dt) {
+    if(resizePending&&!rebuild())return;
+    if(!w||!h)return;
+    const enter = reduced ? 1 : smooth(clamp(t/1.26));
+    const exit = leaving==null ? 0 : clamp((t-leaving)/1.28);
+    if(sceneDirty || enter<1 || leaving!=null) {
+      paintStation(t,enter,exit);
+      dialog.classList.toggle('arrived',enter===1);
+      sceneDirty=enter<1;
+    }
+    flakes.clearRect(0,0,w,h);
+    flakes.fillStyle='#f8fcff';
+    const distance = reduced ? 0 : dt*(1+3*(1-enter)+exit*3);
+    for(const p of dust){
+      p.y=(p.y+distance*p.v)%(h+6);
+      p.x=(p.x+distance*p.v*(.41+.38*Math.sin(t*.92+p.phase*.36))+w+6)%(w+6);
+      flakes.globalAlpha=Math.min(.94,.24+p.r*.25);
+      flakes.beginPath();flakes.arc(p.x-3,p.y-3,p.r,0,pi*2);flakes.fill();
+    }
+    clearGlass(flakes,smooth(exit));
   }
   function stop() {
     if(raf) win.cancelAnimationFrame(raf);
@@ -375,7 +403,7 @@
   function tick(now) {
     raf=0;
     if(!dialog.hasAttribute('open') || doc.hidden)return;
-    if(!reduced && last && now-last < 31) {request();return;}
+    if(!resizePending && !reduced && last && slowScale((now-last)*.001)) dialog.classList.add('fast-scale');
     const dt=last ? Math.min((now-last)*.001,.1) : 0;
     last=now; elapsed+=dt;
     if(leaving!=null && (reduced || elapsed-leaving>=1.28)) {dialog.close();return;}
@@ -400,7 +428,7 @@
       m.beginPath();m.arc(x+Math.cos(angle)*d,y+Math.sin(angle)*d,1+rnd()*3,0,pi*2);m.fill();
     }
     m.globalAlpha=1;
-    lastPoint={x,y};strokes++;
+    lastPoint={x,y};strokes++;sceneDirty=true;
     dialog.classList.add('wiping');
     if(reduced)request();
   }
@@ -423,16 +451,16 @@
   function cover(on){doc.dispatchEvent(new CustomEvent('wintercover',{detail:on}));}
   dialog.addEventListener('close',()=>{
     stop(); cover(false); lift();
-    dialog.classList.remove('departing','wiping');
+    dialog.classList.remove('departing','wiping','arrived','fast-scale');
     scene=train=mask=dust=c=null;
-    viewport.width=viewport.height=1;
+    viewport.width=viewport.height=air.width=air.height=1;
   });
   win.addEventListener('resize',()=>{resizePending=true; request();},{passive:true});
   doc.addEventListener('visibilitychange',()=>{ if(doc.hidden) stop(); else request(); });
   motion.addEventListener?.('change',()=>{reduced=motion.matches;request();});
   win.UTGTWhiteout = {
     open(){
-      if(doc.querySelector('dialog[open]') || !viewport.getContext('2d')) return;
+      if(doc.querySelector('dialog[open]') || !flakes || !viewport.getContext('2d')) return;
       doc.querySelector('#stormHint span').textContent=win.matchMedia('(pointer:coarse)').matches?'пальцем':'мышью';
       reduced=motion.matches; resizePending=true;
       leaving=null; last=elapsed=0;
