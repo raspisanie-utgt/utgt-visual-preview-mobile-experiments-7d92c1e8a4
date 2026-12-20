@@ -152,6 +152,22 @@ test('a severely overloaded viewport can also enter compact mode after sustained
   assert.equal(slow(.2),false);
 });
 
+test('paced flakes leave frames for scrolling and keep time on 60, 90 and 120 Hz displays', () => {
+  for (const hz of [60,90,120]) {
+    let last = 0, draws = 0, elapsed = 0;
+    for (let frame=0; frame<=hz; frame++) {
+      const time = Math.round(1000 + frame*1000/hz);
+      if (!S.motionDue(last,time)) continue;
+      if (last) elapsed += time-last;
+      last = time;
+      draws++;
+    }
+    assert.equal(draws,31); // first paint plus 30 steps
+    assert.equal(elapsed,1000);
+    assert.equal(S.motionDue(last,last+125),true);
+  }
+});
+
 test('compact rendering reduces work while keeping the shower and snowstorm visible', () => {
   for (const [w,h] of [[320,568],[390,844],[915,412],[1366,768],[3840,2160]]) {
     const regular = S.budget(w,h,3,2,4), low = S.budget(w,h,3,2,4,true);

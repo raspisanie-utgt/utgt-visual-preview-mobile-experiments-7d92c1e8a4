@@ -35,7 +35,7 @@
     const fields = new Map(), attached = new Map(), sprites = new Map();
     let observer, resizeObserver, scanPending = true, dirty = true, scrolled = false, targets = [], visible = [];
     let dark = true, movingUntil = 0, weather = S.snowfall(0), covered = false;
-    let density, slowScale, compact = false;
+    let density, slowScale, compact = false, paced = false, scrollUntil = 0;
     const powder = [];
     // Drops per megapixel, ordered from distant drizzle to the nearest streaks.
     const rain = [
@@ -250,6 +250,7 @@
       layer.height = Math.max(1, Math.ceil(h * limits.scale));
       density = S.powderBudget(w,h,compact);
       slowScale = S.scaleGuard();
+      paced = false;
       layer.style.imageRendering = '';
       ctx.setTransform(limits.scale, 0, 0, limits.scale, 0, 0);
       if (width && w !== width) for (const p of particles) p.x *= w / width;
@@ -357,7 +358,7 @@
       ][index];
       return { grains:[], speed, density:n/(side*side), radius };
     }
-    function paintSnow(dt) {
+    function paintSnow(dt, canSettle) {
       for (let i=0; i<weather.powder.length; i++) {
         const a = weather.powder[i];
         if (a < .055) continue;
@@ -388,7 +389,7 @@
       for (let i=0; i<count; i++) {
         const p = particles[i], x0 = p.x, y0 = p.y;
         S.advance(p, dt, clock, visual.wind || 0, weather);
-        if (p.y > height+7 || p.x < -9 || p.x > width+9 || (collecting() && deposit(p,x0,y0))) {
+        if (p.y > height+7 || p.x < -9 || p.x > width+9 || (canSettle && deposit(p,x0,y0))) {
           particles[i] = flake(false);
           continue;
         }
@@ -542,6 +543,10 @@
       if (resizePending) resize();
       const snow = visual.effect === 'snow' && !reduced;
       const raining = visual.effect === 'rain' && !reduced;
+      if (paced && (snow || raining) && !S.motionDue(last, time)) {
+        raf = win.requestAnimationFrame(tick);
+        return;
+      }
       const ledgesDue = time + 1 >= next;
       if (!snow && !raining && !ledgesDue) { raf = win.requestAnimationFrame(tick); return; }
       if ((snow || raining) && last && slowScale((time-last)/1000)) {
@@ -552,22 +557,28 @@
           resize();
           // Avoid missing the first gust again on phones without hardware hints.
           doc.dispatchEvent(new win.CustomEvent('wintercompact'));
-        } else layer.style.imageRendering='pixelated';
+        } else {
+          paced = true;
+          layer.style.imageRendering='pixelated';
+        }
       }
       const dt = last ? Math.min((time - last)/1000, .08) : (snow || raining ? 1/60 : limits.frameMs/1000);
       last = time;
       if (ledgesDue) next = (time-next >= limits.frameMs-1 ? time : next) + limits.frameMs;
       clock += dt;
-      if (scanPending && observer) scan();
-      if (observer && (dirty || scrolled || time < movingUntil)) geometry(time < movingUntil);
+      // Caps already move with their cards. Avoid measuring moving targets and
+      // colliding against stale coordinates; remeasure on the first quiet frame.
+      const gliding = paced && time < scrollUntil;
+      if (!gliding && scanPending && observer) scan();
+      if (!gliding && observer && (dirty || scrolled || time < movingUntil)) geometry(time < movingUntil);
       ctx.clearRect(0,0,width,height);
       const intensity = prefs.intensity / 100;
       atmosphere(intensity);
-      if (snow) paintSnow(dt);
+      if (snow) paintSnow(dt, !gliding && collecting());
       else if (raining) paintRain(dt,intensity);
       else if (!reduced && visual.effect !== 'snow') paintParticles(dt,intensity);
       paintDebris(dt);
-      if (ledgesDue) {
+      if (ledgesDue && !gliding) {
         if (fields.size) settle();
         for (const e of visible) if (e.redraw) { drawCap(e); e.redraw = false; }
       }
@@ -599,7 +610,10 @@
       drop(e, S.shake(e.field, u, e.width));
       e.redraw = dirty = true;
     }, true);
-    doc.addEventListener('scroll', () => { scrolled=true; }, {capture:true, passive:true});
+    doc.addEventListener('scroll', () => {
+      scrolled = true;
+      if (paced) scrollUntil = win.performance.now() + 80;
+    }, {capture:true, passive:true});
     function motionStart(e) {
       if (!observer || !e.target.matches(snowTargets + ',.full,.list,.wrap,.tabs')) return;
       movingUntil = win.performance.now() + 700;

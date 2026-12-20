@@ -53,6 +53,11 @@
       return score === 6;
     };
   }
+  // Reserve frames for input and scrolling only when reduced detail didn't help.
+  // Integrate all elapsed time on the next paint, with 1 ms timestamp tolerance.
+  function motionDue(last, now) {
+    return !last || now - last >= 1000 / 30 - 1;
+  }
   // Keep the expensive contact simulation bounded. Wind-borne powder is a
   // separate depth layer, drawn from reusable textures, in front of the cards.
   function snowfall(percent) {
@@ -177,5 +182,5 @@
     p.age += seconds;
   }
   return { maxDepth, budget, createField, maxHeight, sample, arc, grip, top, contact, collision, impact,
-    melt, shake, advance, clamp, snowfall, powderBudget, stormBudget, scaleGuard };
+    melt, shake, advance, clamp, snowfall, powderBudget, stormBudget, scaleGuard, motionDue };
 });

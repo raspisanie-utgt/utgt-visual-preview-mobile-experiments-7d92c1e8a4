@@ -9,7 +9,7 @@
   const S = win.UTGTSnow, random = Math.random, tau = Math.PI * 2;
   const layers = 64, buildTime = 3.8, duration = 9;
   let compact = win.navigator.deviceMemory <= 4 || win.navigator.hardwareConcurrency <= 4;
-  let storm;
+  let storm, paced = false;
   let width, height, size, ledges, dust, brush, mask, lastPoint, pointer;
   let raf = 0, last = 0, elapsed, deposited, deadline, leaving, resizePending, slowScale;
 
@@ -96,9 +96,11 @@
   function reset() {
     width = dialog.clientWidth; height = dialog.clientHeight;
     if (!width || !height) return false;
+    if(!brush) brush={packed:stamp('packed'),streak:stamp('streak'),flake:stamp('flake'),spray:stamp('spray'),wipe:stamp('wipe')};
     fitSurfaces(false);
     size = Math.max(1,Math.sqrt(width*height/1100000));
     slowScale = S.scaleGuard();
+    paced = false;
     dialog.classList.remove('fast-scale','wiping');
     ledges = banks();
     deposited = 0;
@@ -216,6 +218,7 @@
     raf=0;
     if (!dialog.open || doc.hidden) return;
     if (resizePending && !reset()) return;
+    if (paced && !motion.matches && !S.motionDue(last,now)) {request();return;}
     const delta=last ? (now-last)*.001 : 0;
     const dt=Math.min(.1,delta);
     last=now; elapsed+=dt;
@@ -226,7 +229,8 @@
         fitSurfaces(true);
         storm=S.stormBudget(width,height,true);
         dust.length=storm.count;
-      }
+        slowScale=S.scaleGuard();
+      } else paced=true;
       dialog.classList.add('fast-scale');
     }
     if (leaving==null && pointer==null && elapsed>=deadline) clear();
@@ -298,11 +302,14 @@
       if(doc.querySelector('dialog[open]') || !snow || !flakes || !S) return;
       doc.getElementById('stormHint').textContent=win.matchMedia('(pointer:coarse)').matches ?
         'Смахни снег пальцем' : 'Зажми и проведи мышью';
-      if(!brush) brush={packed:stamp('packed'),streak:stamp('streak'),flake:stamp('flake'),spray:stamp('spray'),wipe:stamp('wipe')};
       resizePending=true;
       leaving=null; last=elapsed=0; deadline=duration;
       dialog.showModal();
-      cover(true); request();
+      cover(true);
+      // On slower phones let the close and clear controls appear before
+      // measuring the ledges and preparing the first set of snow textures.
+      if (compact && !motion.matches) raf=win.requestAnimationFrame(()=>{raf=0;request();});
+      else request();
     }
   };
 })(window, document);
