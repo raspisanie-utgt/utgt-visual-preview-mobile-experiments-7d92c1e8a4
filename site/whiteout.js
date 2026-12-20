@@ -11,6 +11,7 @@
   let compact = win.navigator.deviceMemory <= 4 || win.navigator.hardwareConcurrency <= 4;
   let storm, paced = false;
   let width, height, size, ledges, dust, brush, mask, lastPoint, pointer;
+  let ridges, buildFrom;
   let raf = 0, last = 0, elapsed, deposited, deadline, leaving, resizePending, slowScale;
 
   function surface(side) {
@@ -90,19 +91,21 @@
         peak:Math.min(b.width*.19,b.height*.45, 37*size) * (.72+.44*random())});
     }
     result.push({y:height+3, min:0, max:width, phase:random()*tau, peak:height*.24});
-    return result.map(drift);
+    return result;
   }
 
   function reset() {
     width = dialog.clientWidth; height = dialog.clientHeight;
     if (!width || !height) return false;
-    if(!brush) brush={packed:stamp('packed'),streak:stamp('streak'),flake:stamp('flake'),spray:stamp('spray'),wipe:stamp('wipe')};
+    if(!brush) brush={packed:stamp('packed'),streak:stamp('streak'),flake:stamp('flake'),wipe:stamp('wipe')};
     fitSurfaces(false);
     size = Math.max(1,Math.sqrt(width*height/1100000));
     slowScale = S.scaleGuard();
     paced = false;
     dialog.classList.remove('fast-scale','wiping');
-    ledges = banks();
+    ledges = null;
+    ridges = 0;
+    buildFrom = null;
     deposited = 0;
     mask = lastPoint = pointer = null;
     storm = S.stormBudget(width,height,compact);
@@ -155,6 +158,34 @@
     c.lineWidth=1.1*size;
     c.stroke(ridge);
     return {tile,x,y:b.y,w,h};
+  }
+
+  // Start the gust immediately. On slower phones use its lead-in for the
+  // one-off measurements and ridge textures instead of blocking the first frame.
+  function grow() {
+    if (deposited===layers) return;
+    const stagger = compact && !motion.matches;
+    if (stagger && !elapsed) return;
+    if (!brush.spray) {
+      brush.spray = stamp('spray');
+      if (stagger) return;
+    }
+    if (!ledges) {
+      ledges = banks();
+      if (stagger) return;
+    }
+    if (ridges < ledges.length) {
+      const start = win.performance.now();
+      while (ridges < ledges.length) {
+        ledges[ridges] = drift(ledges[ridges]);
+        ridges++;
+        if (stagger && win.performance.now()-start >= 5) return;
+      }
+    }
+    // A slow preparation must not trigger a burst of catch-up deposits.
+    if (buildFrom==null) buildFrom=Math.max(.18,elapsed);
+    const next=motion.matches ? layers : Math.floor(layers*Math.min(1,Math.max(0,elapsed-buildFrom)/buildTime));
+    while(deposited<next) deposit(++deposited,next);
   }
 
   // Build once, in small increments independent of the screen refresh rate.
@@ -235,10 +266,7 @@
     }
     if (leaving==null && pointer==null && elapsed>=deadline) clear();
 
-    const next=motion.matches ? layers : Math.floor(layers*Math.min(1,Math.max(0,elapsed-.18)/buildTime));
-    if (!mask && leaving==null) {
-      while(deposited<next) deposit(++deposited,next);
-    }
+    if (!mask && leaving==null) grow();
     wind(motion.matches ? 0 : dt);
     if (mask) erase(flakes);
     if (!motion.matches) request();
