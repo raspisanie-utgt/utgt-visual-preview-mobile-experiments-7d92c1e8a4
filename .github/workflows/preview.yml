@@ -76,6 +76,9 @@ jobs:
           files = [
               "site/appearance-renderer.js",
               "site/snow.js",
+              "site/winter.js",
+              "site/winter.css",
+              "site/whiteout.js",
               "site/appearance.js",
               "site/appearance-rules.js",
               "site/appearance.css",

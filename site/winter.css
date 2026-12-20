@@ -1,0 +1,119 @@
+/* Only present on the separate preview site. */
+#preview-notice {
+  display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
+  padding:5px 8px; gap:7px; color:#f4faff; background:#0c213e;
+  font:600 13px/1.2 system-ui,sans-serif;
+}
+#preview-notice strong { display:flex; align-items:center; gap:8px; margin-right:12px; }
+#preview-notice small { color:#bcd3ec; letter-spacing:.09em; font-weight:600; font-size:10px; }
+#preview-notice button, #demoPlay, #clearSnow, .storm-close {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; cursor:pointer;
+  font:inherit; border-radius:999px; padding:0 12px; min-height:34px;
+  color:inherit; border:1px solid #ffffff24; background:#ffffff0b;
+}
+#preview-notice button svg { width:17px; height:17px; }
+#preview-notice #tryBlizzard { color:#163561; background:#d7efff; }
+#preview-notice button:hover { background:#294669; }
+#preview-notice #tryBlizzard:hover { background:#fff; }
+#preview-notice button:focus-visible, #whiteout button:focus-visible, #demoPlay:focus-visible {
+  outline:3px solid #f59d31; outline-offset:2px;
+}
+@media (max-width:510px) {
+  #preview-notice { font-size:12px; gap:5px; padding:4px; }
+  #preview-notice small { font-size:9px; }
+  #preview-notice strong { margin-right:3px; flex-direction:column; gap:1px; }
+  #preview-notice button { padding:0 9px; gap:4px; min-height:38px; }
+}
+@media (max-width:360px) {
+  #preview-notice { font-size:11.5px; }
+  #preview-notice button { padding:0 7px; }
+  #preview-notice #tryBlizzard svg { display:none; }
+}
+@media (max-width:302px) {
+  #preview-notice strong, #preview-notice button svg { display:none; }
+}
+#snowHint { margin:6px 0 0; line-height:1.35; }
+/* Retain the real SVG progress line, including its minute-accurate stroke length. */
+.lesson .timer.lit { z-index:3; overflow:visible; }
+.lesson.now:has(.timer.lit) { margin-bottom:8px; }
+.lesson .timer.lit rect { opacity:0; }
+.lesson .timer .light-progress { fill:none; stroke:#e9a845; stroke-width:1.65px; stroke-dasharray:100; }
+.lesson .timer .light-wire { fill:none; stroke:#254b4d; stroke-width:1.5px; }
+.lesson .timer .light-bulbs .off .halo, .lesson .timer .light-bulbs .off .shine { display:none; }
+.lesson .timer .light-bulbs .off .glass { fill:#506879; stroke:#91a9b5; stroke-width:1; }
+.lesson .timer .light-tip { transform-box:fill-box; transform-origin:center; }
+@media (prefers-reduced-motion:no-preference) {
+  .lesson .timer .light-tip { animation:light-glow 2.2s ease-in-out infinite alternate; }
+  @keyframes light-glow { to { transform:scale(.85); opacity:.82; } }
+}
+#lightDemo { width:min(440px,calc(100% - 24px)); }
+#lightDemo .demo-lesson {
+  display:grid; grid-template-columns:max-content minmax(0,1fr) max-content;
+  line-height:1.3; align-items:center; padding:17px 14px; gap:10px;
+  margin:28px 2px 18px; border-radius:13px;
+}
+#lightDemo .demo-lesson::before { content:"Пример"; }
+#lightDemo .demo-lesson .room { font-size:14px; padding:4px 6px; }
+#lightDemo .demo-lesson .time, #lightDemo .demo-lesson .subj { font-size:16px; }
+#lightDemo .demo-lesson .time small, #lightDemo .demo-lesson .who { display:block; font-size:13px; margin-top:3px; }
+#lightDemo .demo-lesson .timer rect { rx:13px; ry:13px; transition:none; }
+.demo-strip { display:flex; align-items:center; gap:12px; }
+#lightDemo #demoRange { min-width:0; margin:0; height:40px; }
+#lightDemo #demoPercent { font-size:14px; min-width:4ch; text-align:right; font-variant-numeric:tabular-nums; }
+#demoPlay { color:var(--accent); background:var(--accent-soft); padding:0; width:40px; height:40px; flex:none; }
+#demoPlay::after { content:""; width:4px; height:13px; border-inline:3px solid currentColor; }
+#demoPlay[data-paused]::after { width:0; height:0; margin-left:3px; border:solid transparent; border-width:7px 0 7px 11px; border-left-color:currentColor; }
+@media (max-width:340px) {
+  #lightDemo { padding:14px; }
+  #lightDemo .demo-lesson { padding-inline:10px; gap:6px; }
+  #lightDemo .room { display:none; }
+}
+html:has(#whiteout[open]) { overflow:hidden; }
+#whiteout {
+  position:fixed; inset:0; padding:0; margin:0; max-width:none; max-height:none;
+  width:100%; height:100%; height:100dvh; border:0; background:transparent;
+  color:#fff; user-select:none; -webkit-user-select:none; overflow:hidden; overscroll-behavior:contain;
+}
+#whiteout::backdrop { background:transparent; }
+#whiteout canvas { display:block; position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
+#whiteout .storm-close {
+  position:absolute; right:max(env(safe-area-inset-right),14px); top:max(env(safe-area-inset-top),14px);
+  width:44px; height:44px; font-size:19px; background:#102847b5; border-color:#caecff61;
+}
+.storm-caption, .storm-actions {
+  text-align:center; position:absolute; left:0; width:100%; padding-inline:10px; pointer-events:none;
+}
+.storm-caption { top:15%; text-shadow:0 2px 20px #06234785; }
+.storm-caption h2 { font-size:clamp(34px,min(10vw,8dvh),84px); font-weight:850; letter-spacing:-.04em; line-height:1.14; margin:0; }
+.storm-caption p { font-size:clamp(15px,min(4.6vw,2.6dvh),23px); font-weight:550; margin:8px 0 0; color:#dcf4ff; }
+.storm-actions { top:82%; transform:translateY(-40%); }
+#clearSnow {
+  pointer-events:auto; background:#102e53; border:1px solid #102e53; box-shadow:0 6px 14px #18426c33;
+  font-weight:700; font-size:17px; padding:0 26px; min-height:52px; gap:9px;
+}
+#clearSnow:hover { background:#21497a; }
+#clearSnow:active { transform:translateY(1px); }
+#stormHint { margin:12px 0 0; font-size:clamp(12px,3.8vw,14px); font-weight:550; color:#2b4a67; }
+#whiteout.wiping .storm-caption { opacity:0; }
+#whiteout.departing .storm-caption, #whiteout.departing .storm-actions { opacity:0; }
+@media (prefers-reduced-motion:no-preference) {
+  .storm-caption, .storm-actions { transition:opacity .25s; }
+  #whiteout[open]:not(.departing) .storm-caption { animation:storm-in .6s .73s both; }
+  #whiteout[open].wiping .storm-caption { animation:none; }
+  @keyframes storm-in { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
+}
+@media (max-height:520px) {
+  .storm-caption { top:7%; }
+  .storm-caption h2 { font-size:clamp(23px,7dvh,35px); }
+  .storm-caption p { font-size:14px; margin-top:2px; }
+  .storm-actions { top:81%; }
+  #stormHint { font-size:12px; margin-top:4px; }
+  #clearSnow { min-height:40px; font-size:15px; }
+  #whiteout .storm-close { top:8px; right:10px; }
+}
+@media (max-height:320px) { #stormHint { display:none; } }
+@media (forced-colors:active) {
+  #whiteout { background:Canvas; color:CanvasText; }
+  #whiteout canvas, #stormHint, .timer .light-bulbs, .timer .light-wire, .timer .light-progress { display:none; }
+  .lesson .timer.lit rect { opacity:1; }
+}

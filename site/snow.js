@@ -15,6 +15,18 @@
       count: mobile ? 30 : 60, debris: mobile ? 10 : 24, frameMs: mobile ? 1000 / 24 : 1000 / 30
     };
   }
+  // Keep the expensive contact simulation bounded. Wind-borne powder is a
+  // separate depth layer, drawn from reusable textures, in front of the cards.
+  function snowfall(percent) {
+    const t = clamp(percent / 100, 0, 1);
+    const gust = ease(clamp((t - .55) / .45, 0, 1));
+    return {
+      amount: t ** .68, size: .93 + .48 * t + .34 * gust,
+      speed: .85 + .38 * t + .8 * gust,
+      wind: 5 * t + 85 * gust,
+      powder: [t * .83, t * t * .94, t ** 4, t ** 9]
+    };
+  }
   function createField(width) {
     return new Float32Array(width ? clamp(Math.round(width / 2.4) + 1, 21, 257) : 49);
   }
@@ -112,13 +124,14 @@
 
   // Relax velocity toward terminal speed. Wind is shared over space; individual
   // flutter, phase and inertia differ. Gravity always wins in the vertical axis.
-  function advance(p, seconds, time, wind) {
+  function advance(p, seconds, time, wind, weather) {
     const gust = Math.sin(time * .62 + p.y * .004) * 11 +
       Math.sin(time * 1.09 + p.x * .002 - p.y * .007) * 6 + clamp(wind * 2, -22, 22);
     const flutter = Math.sin(p.phase) * (5 + p.r * 2.8);
     const rate = 1 - Math.exp(-seconds / (.14 + .085 * p.r));
-    p.vx += ((gust + flutter) * p.parallax - p.vx) * rate;
-    p.vy += (p.speed * (1 + .1 * Math.cos(p.phase * 1.7)) - p.vy) * rate;
+    const flow = weather ? weather.wind * (.72 + .42 * Math.sin(time * .84 + p.y * .001)) : 0;
+    p.vx += ((gust + flutter + flow) * p.parallax - p.vx) * rate;
+    p.vy += (p.speed * (weather ? weather.speed : 1) * (1 + .1 * Math.cos(p.phase * 1.7)) - p.vy) * rate;
     p.phase += seconds * p.frequency;
     p.angle += seconds * (p.spin + p.vx * .013);
     p.x += p.vx * seconds;
@@ -126,5 +139,5 @@
     p.age += seconds;
   }
   return { maxDepth, budget, createField, maxHeight, sample, arc, grip, top, contact, collision, impact,
-    melt, shake, advance, clamp };
+    melt, shake, advance, clamp, snowfall };
 });

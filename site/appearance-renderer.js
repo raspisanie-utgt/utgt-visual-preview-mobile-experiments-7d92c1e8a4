@@ -34,7 +34,8 @@
     let particles = [], debris = [], raf = 0, last = 0, next = 0, clock = 0, lastMelt = 0;
     const fields = new Map(), attached = new Map(), sprites = new Map();
     let observer, resizeObserver, scanPending = true, dirty = true, targets = [], visible = [];
-    let dark = true, movingUntil = 0;
+    let dark = true, movingUntil = 0, weather = S.snowfall(0), covered = false;
+    const powder = [];
     const collecting = () => visual.effect === 'snow' && prefs.accumulation && !reduced;
     const allowed = () => !reduced && prefs.mode !== 'off' && prefs.intensity > 0 && prefs.accumulation &&
       !(prefs.mode === 'manual' && prefs.manual === 'none');
@@ -223,6 +224,7 @@
       if (dark !== isDark) {
         dark = isDark;
         sprites.clear();
+        powder.length = 0;
         for (const e of attached.values()) e.redraw = true;
       }
     }
@@ -291,13 +293,13 @@
           }
         }
       }
-      return { x, y, r, speed, vy:speed, vx:random(-5,5), parallax:.6 + .65*z,
+      return { x, y, r, speed, vy:speed * weather.speed, vx:random(-5,5), parallax:.6 + .65*z,
         phase:random(0,6.28), frequency:random(1.1,2.4), spin:random(-1.3,1.3), angle:random(0,6.28),
         age:initial || y < 0 ? 1 : 0, crystal:near, alpha:.48 + .49*z };
     }
     function deposit(p, x0, y0) {
       let best = null, edge;
-      const foot = p.r * (p.crystal ? .96 : .82);
+      const foot = p.r * weather.size * (p.crystal ? .96 : .82);
       for (const e of targets) {
         const b = e.box;
         if (b.top - maxDepth > p.y + foot) break;
@@ -328,18 +330,53 @@
       }
       return true;
     }
-    function paintSnow(dt, intensity) {
-      const count = Math.min(limits.count, Math.ceil(limits.count * Math.sqrt(intensity)));
+    // Each depth has a different repeat period, lateral motion and blur.
+    // A pattern takes one fill per layer even on a large desktop.
+    function powderLayer(index) {
+      const [side, n, radius, speed] = [
+        [373, 40, 1.6, 30], [467, 42, 2.65, 53],
+        [421, 24, 4.65, 87], [547, 114, 3.25, 122]
+      ][index];
+      const tile = doc.createElement('canvas');
+      tile.width = tile.height = side;
+      const c = tile.getContext('2d');
+      for (let i=0; i<n; i++) {
+        const x = random(0,side), y = random(0,side);
+        const crystal = index === 2 && i % 4 === 0;
+        const r = radius * random(.5,1.3) * (crystal ? 1.55 : 1);
+        c.globalAlpha = random(.48,1);
+        c.save(); c.translate(x,y); c.rotate(random(-1,1));
+        c.drawImage(sprite(crystal), -r,-r,2*r,2*r);
+        c.restore();
+      }
+      return { pattern:ctx.createPattern(tile,'repeat'), x:0, y:0, speed, side };
+    }
+    function paintSnow(dt) {
+      for (let i=0; i<weather.powder.length; i++) {
+        const a = weather.powder[i];
+        if (a < .055) continue;
+        const f = powder[i] || (powder[i] = powderLayer(i));
+        const wind = weather.wind * (.76 + .47 * Math.sin(clock*.84)) + 11 * Math.sin(clock*.75 + i*.75);
+        f.x = (f.x + dt * (wind + (visual.wind || 0)) * f.speed / 58) % f.side;
+        f.y = (f.y + dt * f.speed * weather.speed) % f.side;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = f.pattern;
+        ctx.translate(f.x, f.y);
+        ctx.fillRect(-f.x, -f.y, width, height);
+        ctx.restore();
+      }
+      const count = Math.ceil(limits.count * weather.amount);
       while (particles.length < count) particles.push(flake(true));
       particles.length = count;
       for (let i=0; i<count; i++) {
         const p = particles[i], x0 = p.x, y0 = p.y;
-        S.advance(p, dt, clock, visual.wind || 0);
+        S.advance(p, dt, clock, visual.wind || 0, weather);
         if (p.y > height+7 || p.x < -9 || p.x > width+9 || (collecting() && deposit(p,x0,y0))) {
           particles[i] = flake(false);
           continue;
         }
-        const size = 1.44 * p.r;
+        const size = 1.44 * p.r * weather.size;
         ctx.globalAlpha = p.alpha * Math.min(1,p.age * 2.3);
         if (p.crystal) {
           ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.angle);
@@ -443,7 +480,7 @@
     }
     function tick(time) {
       raf = 0;
-      if (doc.hidden || !active()) { sync(); return; }
+      if (covered || doc.hidden || !active()) { sync(); return; }
       if (resizePending) resize();
       if (time + 1 < next) { raf = win.requestAnimationFrame(tick); return; }
       const dt = last ? Math.min((time - last)/1000, .08) : limits.frameMs / 1000;
@@ -456,7 +493,7 @@
       ctx.clearRect(0,0,width,height);
       const intensity = prefs.intensity / 100;
       atmosphere(intensity);
-      if (visual.effect === 'snow' && !reduced) paintSnow(dt,intensity);
+      if (visual.effect === 'snow' && !reduced) paintSnow(dt);
       else if (visual.effect !== 'snow') paintParticles(dt,intensity);
       paintDebris(dt);
       if (fields.size) settle();
@@ -468,11 +505,12 @@
     function sync() {
       if (raf) win.cancelAnimationFrame(raf);
       raf = last = next = 0;
+      if (covered && active()) return;
       if (!allowed()) { clearCaps(); debris = []; }
       else if (collecting() || fields.size) { observe(); scanPending = dirty = true; }
       if (!active() || doc.hidden) {
         layer.remove();
-        if (!active()) particles = [];
+        if (!active()) { particles = []; powder.length = 0; }
         return;
       }
       if (!layer.isConnected) { doc.body.appendChild(layer); resizePending=true; }
@@ -503,10 +541,12 @@
     win.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',refreshPalette);
     win.addEventListener('resize',()=>{ resizePending=dirty=true; if(!raf && active()) sync(); },{passive:true});
     doc.addEventListener('visibilitychange',sync);
+    doc.addEventListener('wintercover', event => { covered = event.detail; sync(); });
     return {
       configure(nextPrefs,nextVisual,motion) {
         if (visual.effect !== nextVisual.effect || motion || nextPrefs.mode === 'off') particles=[];
         prefs=nextPrefs;visual=nextVisual;reduced=motion;
+        weather=S.snowfall(prefs.intensity);
         sync();
       },
       visibility:sync

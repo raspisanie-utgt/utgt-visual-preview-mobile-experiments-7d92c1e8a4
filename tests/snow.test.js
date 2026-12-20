@@ -95,3 +95,24 @@ test('bounded work on a phone, low-memory desktop and 4k panel', () => {
     assert.ok(S.createField(w).length<=257);
   }
 });
+
+test('powder and wind increase up to 100% without increasing collision work', () => {
+  const total = w => w.powder.reduce((sum,n) => sum + n, 0);
+  const still = S.snowfall(0), normal = S.snowfall(65), storm = S.snowfall(100);
+  assert.equal(total(still) + still.amount, 0);
+  assert.ok(total(storm) > 3 * total(normal));
+  assert.ok(storm.speed > normal.speed * 1.4 && storm.wind > 70);
+  for (let i=1; i<=100; i++) {
+    const weather = S.snowfall(i);
+    assert.ok(total(weather)>total(S.snowfall(i-1)));
+    assert.ok(weather.amount<=1 && weather.powder.every(a=>a>=0 && a<=1));
+  }
+  const path = w => {
+    const p = {x:0,y:0,r:2,speed:45,vy:0,vx:0,age:0,phase:0,frequency:1,
+      spin:0,angle:0,parallax:1};
+    for (let n=1; n<=90; n++) S.advance(p,1/30,n/30,0,w);
+    return p;
+  };
+  assert.ok(path(storm).x > path(normal).x + 100);
+  assert.ok(path(storm).y > path(normal).y * 1.4);
+});

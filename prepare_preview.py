@@ -18,7 +18,7 @@ def prepare(root):
     site = root / "site"
     if not (site / "appearance-rules.js").is_file() or site.resolve() == (HERE / "site").resolve():
         raise ValueError("Expected the isolated appearance demo checkout")
-    for filename in ("snow.js", "appearance-renderer.js"):
+    for filename in ("snow.js", "appearance-renderer.js", "winter.js", "whiteout.js", "winter.css"):
         shutil.copyfile(HERE / "site" / filename, site / filename)
     rules = site / "appearance-rules.js"
     change(rules, "mode: 'off', manual: 'snow', intensity: 45",
@@ -29,15 +29,26 @@ def prepare(root):
     page = site / "index.html"
     change(page, '<script src="appearance-renderer.js" defer></script>',
            '<script src="snow.js" defer></script>\n  <script src="appearance-renderer.js" defer></script>')
-    change(page, "<body>", """<body>
-  <div id="preview-notice" role="note">Тестовая версия · Снег V4</div>""")
+    change(page, '<script src="appearance.js" defer></script>',
+           '<script src="whiteout.js" defer></script>\n  <script src="winter.js" defer></script>\n  <script src="appearance.js" defer></script>')
+    change(page, '<link rel="stylesheet" href="appearance.css">',
+           '<link rel="stylesheet" href="appearance.css">\n  <link rel="stylesheet" href="winter.css">')
+    change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Снег V5 · УТЖТ</title>")
+    change(page, '<meta name="apple-mobile-web-app-title" content="УТЖТ">',
+           '<meta name="apple-mobile-web-app-title" content="УТЖТ Тест">')
+    manifest = site / "manifest.webmanifest"
+    change(manifest, '"name": "Расписание УТЖТ"', '"name": "УТЖТ · Тест оформления"')
+    change(manifest, '"short_name": "УТЖТ"', '"short_name": "УТЖТ Тест"')
+    change(page, "<body>", "<body>\n" + (HERE / "site" / "winter.html").read_text(encoding="utf-8"))
+    change(page, 'name="intensity" min="0" max="100">',
+           'name="intensity" min="0" max="100" aria-describedby="snowHint">\n      <p id="snowHint" hidden></p>')
+    change(page, 'Праздничные украшения</label>', 'Праздничные украшения и гирлянда</label>')
+    change(site / "appearance.js", 'renderer.configure(prefs, visual, motion.matches);',
+           '''renderer.configure(prefs, visual, motion.matches);
+    if (win.UTGTWinter) win.UTGTWinter.configure(prefs, visual, motion.matches);''')
     with (site / "appearance.css").open("a", encoding="utf-8") as css:
         css.write("""
-#preview-notice {
-  text-align: center; padding: 6px 12px; color: #e3f4ff; background: #193556;
-  font: 600 12px/1.35 system-ui, sans-serif; letter-spacing: .03em;
-}
-.lesson.now::before, .lesson.next::before { z-index: 2; }
+.lesson.now::before, .lesson.next::before { z-index: 4; }
 /* The horizontal desktop scroller otherwise clips the snow above the date buttons. */
 .desk .desk-bar .tabs { padding-block: 5px; margin-block: -5px; }
 """)
@@ -48,7 +59,13 @@ def prepare(root):
         text = re.sub(r"""(['"])utgt-(?!desk['"])""", r"\1utgt-preview-", text)
         path.write_text(text, encoding="utf-8")
     app = site / "app.js"
+    # A worker for / belongs to production. Installing the preview's own
+    # nested registration for the first time is not an update of this page.
+    change(app, '!!navigator.serviceWorker.controller, reloading = false;',
+           '''navigator.serviceWorker.controller &&
+      navigator.serviceWorker.controller.scriptURL === new URL("sw.js", location.href).href, reloading = false;''')
     code = app.read_text(encoding="utf-8")
+    code = code.replace('document.title = "Расписание УТЖТ · "', 'document.title = "Тест · Снег V5 · "')
     counter = code[code.index("    // Анонимный счётчик устройств"):code.index("    // Проверка интернета для значка")]
     if "fetch(COUNTER" not in counter:
         raise ValueError("Check the demo visit counter")
