@@ -8,7 +8,7 @@
   const snowTargets = '.lesson, .tabs button, .group-chip, .theme-btn, .tile, details.news > summary';
   const shapes = {
     snow: true,
-    rain: [38, 210, 130, ['#679ac8', '#8abbee']],
+    rain: true,
     leaves: [24, 28, 26, ['#bf6128', '#a54731', '#d7973f']],
     petals: [25, 17, 22, ['#dc81a0', '#eaa1b9', '#c590cd']],
     lights: [16, 4, 8, ['#d2a044', '#8dace8']]
@@ -37,6 +37,12 @@
     let dark = true, movingUntil = 0, weather = S.snowfall(0), covered = false;
     let density, slowScale;
     const powder = [];
+    // Drops per megapixel, ordered from distant drizzle to the nearest streaks.
+    const rain = [
+      { count:370, speed:490, width:.85, alpha:.20, drops:[] },
+      { count:230, speed:790, width:1.04, alpha:.31, drops:[] },
+      { count:110, speed:1180, width:1.34, alpha:.43, drops:[] }
+    ];
     const collecting = () => visual.effect === 'snow' && prefs.accumulation && !reduced;
     const allowed = () => !reduced && prefs.mode !== 'off' && prefs.intensity > 0 && prefs.accumulation &&
       !(prefs.mode === 'manual' && prefs.manual === 'none');
@@ -410,6 +416,47 @@
       }
     }
 
+    function paintRain(dt, intensity) {
+      // Reuse the capped drawing area for large monitors. Store positions as
+      // fractions, so resizing the viewport doesn't restart the shower.
+      const amount = density.area / 1e6 * intensity * (.38 + .62 * intensity);
+      const wind = prefs.mode === 'weather' ? (visual.wind || 0) * .045 : .08 + intensity * .13;
+      const slope = wind + .042 * Math.sin(clock * .93) + .023 * Math.sin(clock * 2.1);
+      ctx.strokeStyle = dark ? '#b5dbff' : '#276699';
+      for (const band of rain) {
+        const drops = band.drops, n = Math.round(band.count * amount);
+        const speed = band.speed * density.size * (.60 + .40 * intensity);
+        const length = speed * (.021 + .014 * intensity);
+        const pad = length * (Math.abs(slope) + .04) * 1.25;
+        const w = width + 2 * pad, h = height + 1.25 * length;
+        while (drops.length < n) drops.push({
+          x:Math.random(), y:Math.random(), velocity:random(.76,1.24), lean:random(-.035,.035)
+        });
+        drops.length = n;
+        for (const p of drops) {
+          const dy = speed * p.velocity * dt;
+          p.x += dy * (slope + p.lean) / w;
+          p.x -= Math.floor(p.x);
+          p.y += dy / h;
+          if (p.y >= 1) { p.y -= Math.floor(p.y); p.x = Math.random(); }
+        }
+        // A faint trail and a brighter leading edge, batched by depth. The
+        // streak follows the same vector as the drop, even in a crosswind.
+        for (let head = 0; head < 2; head++) {
+          const span = length * (head ? .34 : 1);
+          ctx.globalAlpha = band.alpha * (.68 + .32 * intensity) * (head ? 1 : .62);
+          ctx.lineWidth = band.width * density.size * (head ? 1.12 : .84);
+          ctx.beginPath();
+          for (const p of drops) {
+            const x = p.x * w - pad, y = p.y * h, dy = span * p.velocity;
+            ctx.moveTo(x - dy * (slope + p.lean), y - dy);
+            ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      }
+    }
+
     // Preserve the other modes of the isolated appearance demo.
     function particle(shape, initial) {
       return {x:random(0,width), y:initial ? random(-16,height+3):random(-80,-5),
@@ -433,9 +480,7 @@
         if (p.x > width+10) p.x=-9;
         ctx.globalAlpha = kind === 'lights' ? .44 : .48;
         ctx.fillStyle=ctx.strokeStyle=p.color;ctx.beginPath();
-        if (kind==='rain') {
-          ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+(visual.wind||0)*.5,p.y+7+p.r*2);ctx.lineWidth=1;ctx.stroke();
-        } else if(kind==='lights' && p.ornate) {
+        if(kind==='lights' && p.ornate) {
           for(let k=0;k<8;k++){const a=k*Math.PI/4,r=p.r*(k%2?.42:1.45);ctx.lineTo(p.x+Math.cos(a)*r,p.y+Math.sin(a)*r);}ctx.fill();
         } else if(kind==='petals' && p.ornate) {
           for(let k=0;k<5;k++){const a=p.phase+k*Math.PI*.4,x=p.x+Math.cos(a)*p.r,y=p.y+Math.sin(a)*p.r;ctx.moveTo(x+p.r*.5,y);ctx.arc(x,y,p.r*.5,0,2*Math.PI);}ctx.fill();
@@ -485,10 +530,11 @@
       if (covered || doc.hidden || !active()) { sync(); return; }
       if (resizePending) resize();
       const snow = visual.effect === 'snow' && !reduced;
+      const raining = visual.effect === 'rain' && !reduced;
       const ledgesDue = time + 1 >= next;
-      if (!snow && !ledgesDue) { raf = win.requestAnimationFrame(tick); return; }
-      if (snow && last && slowScale((time-last)/1000)) layer.style.imageRendering='pixelated';
-      const dt = last ? Math.min((time - last)/1000, .08) : (snow ? 1/60 : limits.frameMs/1000);
+      if (!snow && !raining && !ledgesDue) { raf = win.requestAnimationFrame(tick); return; }
+      if ((snow || raining) && last && slowScale((time-last)/1000)) layer.style.imageRendering='pixelated';
+      const dt = last ? Math.min((time - last)/1000, .08) : (snow || raining ? 1/60 : limits.frameMs/1000);
       last = time;
       if (ledgesDue) next = (time-next >= limits.frameMs-1 ? time : next) + limits.frameMs;
       clock += dt;
@@ -498,7 +544,8 @@
       const intensity = prefs.intensity / 100;
       atmosphere(intensity);
       if (snow) paintSnow(dt);
-      else if (visual.effect !== 'snow') paintParticles(dt,intensity);
+      else if (raining) paintRain(dt,intensity);
+      else if (!reduced && visual.effect !== 'snow') paintParticles(dt,intensity);
       paintDebris(dt);
       if (ledgesDue) {
         if (fields.size) settle();
@@ -552,6 +599,7 @@
       configure(nextPrefs,nextVisual,motion) {
         if (visual.effect !== nextVisual.effect || motion || nextPrefs.mode === 'off') {
           particles=[];
+          for (const band of rain) band.drops.length = 0;
           resizePending=true;
         }
         prefs=nextPrefs;visual=nextVisual;reduced=motion;
