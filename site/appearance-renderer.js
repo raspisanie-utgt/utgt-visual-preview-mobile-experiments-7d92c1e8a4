@@ -33,7 +33,7 @@
     let width = 0, height = 0, limits = null, resizePending = true;
     let particles = [], debris = [], raf = 0, last = 0, next = 0, clock = 0, lastMelt = 0;
     const fields = new Map(), attached = new Map(), sprites = new Map();
-    let observer, resizeObserver, scanPending = true, dirty = true, targets = [], visible = [];
+    let observer, resizeObserver, scanPending = true, dirty = true, scrolled = false, targets = [], visible = [];
     let dark = true, movingUntil = 0, weather = S.snowfall(0), covered = false;
     let density, slowScale, compact = false;
     const powder = [];
@@ -189,32 +189,40 @@
       scanPending = false;
       dirty = true;
     }
-    function geometry() {
+    function geometry(moving) {
       const found = [], all = [];
       // Batch layout reads before attaching or painting any new element.
       const tabs = doc.querySelector('.tabs'), rail = tabs && tabs.getBoundingClientRect();
       for (const e of attached.values()) {
         const box = e.el.getBoundingClientRect();
-        if (box.width < 18 || box.height < 12 || box.right < 0 || box.left > width) continue;
-        const w = e.el.offsetWidth || box.width, h = e.el.offsetHeight || box.height;
-        const style = win.getComputedStyle(e.el);
-        if (style.visibility === 'hidden' || style.display === 'none') continue;
-        const radius = v => Math.min(parseFloat(v) || 0, w * .5, h * .5);
-        const left = radius(style.borderTopLeftRadius), right = radius(style.borderTopRightRadius);
-        const bx = parseFloat(style.borderLeftWidth) || 0, by = parseFloat(style.borderTopWidth) || 0;
-        if (!e.field) {
-          e.field = createField(w);
-          fields.set(e.key, e.field);
+        if (box.width < 18 || box.height < 12 || box.right < 0 || box.left > width ||
+            box.bottom < 0 || box.top > height + maxDepth) {
+          e.box = null;
+          continue;
         }
-        if (e.width !== w || left !== e.left || right !== e.right || bx !== e.borderX || by !== e.borderY) {
-          Object.assign(e, {width:w, left, right, borderX:bx, borderY:by, resized:true, redraw:true});
+        // On a pure scroll only the screen coordinates change. Keep measuring
+        // sticky and moving edges, but don't resolve CSS for every card each frame.
+        if (dirty || moving || !e.box || box.width !== e.box.width || box.height !== e.box.height) {
+          const w = e.el.offsetWidth || box.width, h = e.el.offsetHeight || box.height;
+          const style = win.getComputedStyle(e.el);
+          if (style.visibility === 'hidden' || style.display === 'none') { e.box = null; continue; }
+          const radius = v => Math.min(parseFloat(v) || 0, w * .5, h * .5);
+          const left = radius(style.borderTopLeftRadius), right = radius(style.borderTopRightRadius);
+          const bx = parseFloat(style.borderLeftWidth) || 0, by = parseFloat(style.borderTopWidth) || 0;
+          if (!e.field) {
+            e.field = createField(w);
+            fields.set(e.key, e.field);
+          }
+          if (e.width !== w || left !== e.left || right !== e.right || bx !== e.borderX || by !== e.borderY) {
+            Object.assign(e, {width:w, left, right, borderX:bx, borderY:by, resized:true, redraw:true});
+          }
+          e.elHeight = h;
         }
         const tab = tabs && tabs.contains(e.el);
-        e.limit = tab ? 3.6 : h < 54 ? 4.4 : maxDepth;
+        e.limit = tab ? 3.6 : e.elHeight < 54 ? 4.4 : maxDepth;
         e.box = box;
-        e.elHeight = h;
         all.push(e);
-        if (box.top < 0 || box.top > height + maxDepth) continue;
+        if (box.top < 0) continue;
         // Don't catch on the hidden part of the horizontal strip or behind a sticky header.
         if (rail && !tab && box.top >= rail.top && box.top < rail.bottom && box.left < rail.right && box.right > rail.left) continue;
         e.xmin = tab ? Math.max(box.left, rail.left) : box.left;
@@ -223,7 +231,7 @@
       }
       targets = found.sort((a,b) => a.box.top - b.box.top);
       visible = all;
-      dirty = false;
+      dirty = scrolled = false;
     }
     function refreshPalette() {
       const mode = doc.documentElement.dataset.theme;
@@ -551,7 +559,7 @@
       if (ledgesDue) next = (time-next >= limits.frameMs-1 ? time : next) + limits.frameMs;
       clock += dt;
       if (scanPending && observer) scan();
-      if (observer && (dirty || time < movingUntil)) geometry();
+      if (observer && (dirty || scrolled || time < movingUntil)) geometry(time < movingUntil);
       ctx.clearRect(0,0,width,height);
       const intensity = prefs.intensity / 100;
       atmosphere(intensity);
@@ -591,7 +599,7 @@
       drop(e, S.shake(e.field, u, e.width));
       e.redraw = dirty = true;
     }, true);
-    doc.addEventListener('scroll', () => { dirty=true; }, {capture:true, passive:true});
+    doc.addEventListener('scroll', () => { scrolled=true; }, {capture:true, passive:true});
     function motionStart(e) {
       if (!observer || !e.target.matches(snowTargets + ',.full,.list,.wrap,.tabs')) return;
       movingUntil = win.performance.now() + 700;

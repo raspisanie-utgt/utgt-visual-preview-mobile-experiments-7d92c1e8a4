@@ -77,6 +77,7 @@ jobs:
               "site/appearance-renderer.js",
               "site/snow.js",
               "site/winter.js",
+              "site/winter-effects.js",
               "site/winter.css",
               "site/whiteout.js",
               "site/appearance.js",

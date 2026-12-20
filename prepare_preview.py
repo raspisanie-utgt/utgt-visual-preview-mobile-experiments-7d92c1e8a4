@@ -27,10 +27,14 @@ def prepare(root):
     change(rules, "'utgt-ukhta-weather-v1'", "'utgt-ukhta-weather-preview-v1'")
 
     page = site / "index.html"
-    change(page, '<script src="appearance-renderer.js" defer></script>',
-           '<script src="snow.js" defer></script>\n  <script src="appearance-renderer.js" defer></script>')
-    change(page, '<script src="appearance.js" defer></script>',
-           '<script src="whiteout.js" defer></script>\n  <script src="winter.js" defer></script>\n  <script src="appearance.js" defer></script>')
+    # Keep a versioned src in the HTML for build_site and the offline cache.
+    # An inert template keeps the browser from preloading it ahead of lessons.
+    change(page, '<script src="appearance-rules.js" defer></script>',
+           '<template id="winterScript"><script src="winter-effects.js"></script></template>')
+    for name in ("appearance-renderer", "appearance"):
+        change(page, f'<script src="{name}.js" defer></script>', '')
+    boot = (HERE / "site" / "winter-boot.js").read_text(encoding="utf-8")
+    change(page, '</body>', '<script>\n' + boot + '\n</script>\n</body>')
     change(page, '<link rel="stylesheet" href="appearance.css">',
            '<link rel="stylesheet" href="appearance.css">\n  <link rel="stylesheet" href="winter.css">')
     change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Снег V5.2 · УТЖТ</title>")
@@ -46,6 +50,12 @@ def prepare(root):
     change(site / "appearance.js", 'renderer.configure(prefs, visual, motion.matches);',
            '''renderer.configure(prefs, visual, motion.matches);
     if (win.UTGTWinter) win.UTGTWinter.configure(prefs, visual, motion.matches);''')
+    # Single request, explicit execution order, and no partial initialization
+    # when a connection drops between the snow engine and its renderer.
+    parts = ("appearance-rules", "snow", "appearance-renderer", "whiteout", "winter", "appearance")
+    (site / "winter-effects.js").write_text(
+        "\n;\n".join((site / f"{name}.js").read_text(encoding="utf-8") for name in parts),
+        encoding="utf-8")
     with (site / "appearance.css").open("a", encoding="utf-8") as css:
         css.write("""
 .lesson.now::before, .lesson.next::before { z-index: 4; }
@@ -59,6 +69,21 @@ def prepare(root):
         text = re.sub(r"""(['"])utgt-(?!desk['"])""", r"\1utgt-preview-", text)
         path.write_text(text, encoding="utf-8")
     app = site / "app.js"
+    # Do not let a slow or interrupted news refresh hide the timetable.
+    change(app, '      loadJSON("data/news.json").catch(function () { return { items: [] }; }),\n', '')
+    change(app, '''news: r[5],
+        teachers: r[6], info: r[7], rooms: r[8]''', '''teachers: r[5], info: r[6], rooms: r[7]''')
+    change(app, '''function drawNews() {
+    var items = (state.data.news.items || []).filter''', '''var newsRequest = 0;
+  function drawNews() {
+    var request = ++newsRequest, saved = false;
+    getJSON("data/news.json", function () { saved = true; }).then(function (feed) {
+      if (request !== newsRequest || (saved && !$("news").hidden)) return;
+      if (feed && Array.isArray(feed.items)) showItems(feed.items);
+    }).catch(function () {});
+  }
+  function showItems(rows) {
+    var items = rows.filter''')
     # The pinned demo predates the fix for late desktop.js and network changes.
     # Let the initial timetable decide which day to open before redrawing it.
     for event, previous in (("utgt-desk", "state.group || state.teacher"), ("offline", "state.data")):
@@ -74,6 +99,58 @@ def prepare(root):
       throw err;
     });
     return schedules[name];''')
+    # Mirror the timetable fix while this demo still uses the frozen source.
+    # A closed teacher search should not download 18 unrelated groups.
+    change(app, 'if (kind === "where") $("whereInput").focus();',
+           'if (kind === "where") { refreshWhere(A.moscowNow()); $("whereInput").focus(); }')
+    change(app, 'state.whereT = store(WHERE_KEY) || null;', '''state.whereT = store(WHERE_KEY) || null;
+    $("whereD").addEventListener("toggle", function () { if (this.open) refreshWhere(A.moscowNow()); });''')
+    change(app, '$("whereD").hidden = false;', '''$("whereD").hidden = false;
+    if (!$("whereD").open && !($("panel").open && $("panel").dataset.kind === "where")) return;
+    state.whereFailed = false;
+    if (!state.teacherList) drawWhereList();''')
+    change(app, 'if (!state.teacherList) { list.innerHTML', '''if (state.whereFailed) {
+      list.innerHTML = '<small role="alert">Не удалось загрузить список преподавателей.</small>' +
+        '<button type="button" class="retry-where">Повторить</button>';
+      return;
+    }
+    if (!state.teacherList) { list.innerHTML''')
+    change(app, 'var b = e.target.closest("button[data-where]");',
+           '''if (e.target.closest(".retry-where")) return refreshWhere(A.moscowNow());
+      var b = e.target.closest("button[data-where]");''')
+    change(app, '''if (!$("whereInput").value) drawWhereList();
+    }, function () { drawWhereList(); });''', '''drawWhereList();
+    }, function () { state.whereFailed = true; drawWhereList(); });''')
+    change(app, '''if (!state.teacherList) setTimeout(function () { loadTeacherList().then(function () { if (state.pickWho !== "teacher") drawPicker(); }, function () {}); }, 600);''',
+           'if (state.pickWho === "teacher" && !state.teacherList) showTeacherList();')
+    # First-time visitors who choose a group or a teacher in the picker
+    # should see the same date as somebody who followed a direct link.
+    for kind in ("Group", "Teacher"):
+        start = f'function set{kind}(name) {{'
+        change(app, start, start + '\n    var first = !state.group && !state.teacher;')
+        update = f'params.set("{kind.lower()}", name);\n    history.replaceState(null, "", "?" + params.toString());'
+        change(app, update + '\n    render(true);', update + '\n    renderPick(first);')
+    change(app, 'function render(animate) {', '''function renderPick(first) {
+    if (!first || params.get("date")) return render(true);
+    var now = A.moscowNow(), group = state.group, token = render.token;
+    state.needsFirstDay = true;
+    var day = state.teacher ? teacherDay(now.date) :
+      Promise.all([scheduleFor(group), zamenaFor(now.date)]).then(function (r) {
+        return build(now.date, r[0], zamenaForGroup(r[1], group));
+      });
+    return day.then(function (today) {
+      if (outdated(token)) return;
+      var last = today.items[today.items.length - 1];
+      if (today.weekday === 7 || !last || (!last.startOnly && now.minutes >= last.end)) state.offset = nextOffset(now);
+      render(true);
+    }).catch(function () { renderFailure(token); });
+  }
+  function render(animate) {
+    if (state.needsFirstDay && !animate) return;
+    state.needsFirstDay = false;''')
+    change(app, 'if (state.group || state.teacher) render(animate);',
+           '''if (state.needsFirstDay) return renderPick(true);
+      if (state.group || state.teacher) render(animate);''')
     # A practice block covering lessons 3–8 is three pairs on one card.
     change(app, 'var n = ag.items.length, first = ag.items[0], last = ag.items[n - 1];',
            '''var slots = {};
@@ -99,6 +176,10 @@ def prepare(root):
     change(worker, 'utgt-__BUILD__', 'utgt-preview-__BUILD__')
     change(worker, 'return k !== CACHE;', 'return k.startsWith("utgt-preview-") && k !== CACHE;')
     change(worker, 'url.origin !== location.origin', '!url.href.startsWith(self.registration.scope)')
+    # Links to a particular test build also carry ?v, but the cached page
+    # lives at the root of the preview and must be available offline.
+    change(worker, 'if (url.searchParams.has("v")) {',
+           'if (req.mode !== "navigate" && url.searchParams.has("v")) {')
     refresh = site / "force-refresh.js"
     change(refresh, 'location.href.startsWith(r.scope)', 'r.scope === new URL("./", location.href).href')
     code = refresh.read_text(encoding="utf-8")

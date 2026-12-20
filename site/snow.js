@@ -35,10 +35,21 @@
   // Only reduce detail if this viewport consistently misses
   // refreshes. Ignore a single layout hiccup, startup and background pauses.
   function scaleGuard() {
-    let score = 0;
+    let score = 0, samples = 0, late = 0;
     return seconds => {
-      if (score === 6 || !seconds || seconds > .35) return false;
+      if (score === 6) return false;
+      if (!seconds || seconds > .35) {
+        score = samples = late = 0;
+        return false;
+      }
       score = clamp(score + (seconds > .08 ? 2 : seconds > .024 ? 1 : -1), 0, 6);
+      // Regular stutter (e.g. losing every sixth frame while scrolling)
+      // never builds up a streak of consecutive slow frames.
+      if (seconds > .024) late++;
+      if (++samples === 48) {
+        if (late >= 8) score = 6;
+        samples = late = 0;
+      }
       return score === 6;
     };
   }

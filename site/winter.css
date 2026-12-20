@@ -19,6 +19,8 @@
   color:inherit; border:1px solid #ffffff24; background:#ffffff0b;
 }
 #preview-notice button svg { width:17px; height:17px; }
+#preview-notice button[hidden] { display:none; }
+#preview-notice button:disabled { opacity:.62; cursor:progress; }
 #preview-notice #tryBlizzard { color:#163561; background:#d7efff; }
 #preview-notice button:hover { background:#294669; }
 #preview-notice #tryBlizzard:hover { background:#fff; }
@@ -38,6 +40,12 @@
 }
 @media (max-width:302px) {
   #preview-notice strong, #preview-notice button svg { display:none; }
+}
+/* The frozen demo predates the narrow-screen schedule layout. */
+.lesson .room { min-width:0; max-width:12ch; white-space:normal; overflow-wrap:anywhere; }
+@media (max-width:320px) {
+  .lesson { grid-template-columns:58px minmax(0,1fr); column-gap:8px; padding-inline:10px; }
+  .lesson .room { grid-area:2 / 2; justify-self:start; max-width:100%; margin-top:4px; }
 }
 #snowHint { margin:6px 0 0; line-height:1.35; }
 /* Retain the real SVG progress line, including its minute-accurate stroke length. */

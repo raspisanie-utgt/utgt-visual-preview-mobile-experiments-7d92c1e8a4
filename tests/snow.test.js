@@ -135,6 +135,15 @@ test('switch resampling once per slow viewport, never for a single dropped frame
   assert.equal(S.scaleGuard()(1/30),false);
 });
 
+test('recurring dropped frames count even when the next frame is on time', () => {
+  const slow = S.scaleGuard();
+  for (let i=1; i<=47; i++) assert.equal(slow(i%6===0 ? 1/30 : 1/60),false);
+  assert.equal(slow(1/30),true);
+  assert.equal(slow(1/30),false);
+  const steady = S.scaleGuard();
+  for (let i=0; i<240; i++) assert.equal(steady(i%10===0 ? 1/30 : 1/60),false);
+});
+
 test('a severely overloaded viewport can also enter compact mode after sustained stalls', () => {
   const slow = S.scaleGuard();
   for (const dt of [0, 3, .24, .016, .016, .75]) assert.equal(slow(dt),false);
