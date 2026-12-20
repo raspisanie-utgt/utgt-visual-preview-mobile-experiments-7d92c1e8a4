@@ -182,6 +182,7 @@
         refresh();
       }
       snowing = visual.effect === 'snow';
+      byId('pineEdges').hidden = !enabled || !snowing;
       // Changing another effect's slider must not trigger a storm on return.
       if (!snowing) armed = false;
       const showSnowOptions = prefs.mode === 'manual' ? prefs.manual === 'snow' : snowing;

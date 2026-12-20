@@ -32,7 +32,8 @@ def prepare(root, appearance):
     # Only the appearance button and its own dialog come from the old page.
     legacy = (appearance / "site" / "index.html").read_text(encoding="utf-8")
     start = legacy.index('<button type="button" id="appearanceBtn"')
-    button = legacy[start:legacy.index("</button>", start) + len("</button>")]
+    button = legacy[start:legacy.index(">", start) + 1] + (
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3"/><path transform="rotate(60 12 12)" d="M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3"/><path transform="rotate(120 12 12)" d="M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3"/></g></svg></button>')
     start = legacy.index('<dialog id="appearanceDialog"')
     dialog = legacy[start:legacy.index("</dialog>", start) + len("</dialog>")]
     back = '<button type="button" id="myGroupBack"'
@@ -46,7 +47,9 @@ def prepare(root, appearance):
     change(page, '</body>', '<script>\n' + boot + '\n</script>\n</body>')
     change(page, '</head>', '  <link rel="stylesheet" href="appearance.css">\n'
            '  <link rel="stylesheet" href="winter.css">\n</head>')
-    change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Снег V5.2 · УТЖТ</title>")
+    change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Зимние огни · УТЖТ</title>")
+    edges = (HERE / "site" / "pine.html").read_text(encoding="utf-8")
+    change(page, '<header class="top">', '<header class="top">\n' + edges)
     change(page, '<meta name="apple-mobile-web-app-title" content="УТЖТ">',
            '<meta name="apple-mobile-web-app-title" content="УТЖТ Тест">')
     manifest = site / "manifest.webmanifest"
@@ -84,7 +87,7 @@ def prepare(root, appearance):
            '''navigator.serviceWorker.controller &&
       navigator.serviceWorker.controller.scriptURL === new URL("sw.js", location.href).href, reloading = false;''')
     code = app.read_text(encoding="utf-8")
-    code = code.replace('document.title = "Расписание УТЖТ · "', 'document.title = "Тест · Снег V5.2 · "')
+    code = code.replace('document.title = "Расписание УТЖТ · "', 'document.title = "Тест · Зимние огни · "')
     counter = code[code.index("    // Анонимный счётчик устройств"):code.index("    // Проверка интернета для значка")]
     if "fetch(COUNTER" not in counter:
         raise ValueError("Check the demo visit counter")

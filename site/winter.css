@@ -1,4 +1,70 @@
 /* Only present on the separate preview site. */
+/* Единая высота и ось кнопок, включая время и индикатор сети на телефоне. */
+.top { --control-size:44px; }
+.top .chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.top .chips > button {
+  margin:0; min-height:var(--control-size); max-width:100%; overflow-wrap:anywhere;
+}
+.top .chips .my-group-star, .top .chips .theme-btn {
+  flex:none; width:var(--control-size); min-width:var(--control-size);
+  justify-content:center; padding:0; gap:0;
+}
+.top .chips .theme-btn svg { width:18px; height:18px; }
+/* Подсказка при переключении темы не раздвигает ряд. */
+.top #themeBtn { position:relative; }
+.top #themeBtn .lbl {
+  position:absolute; top:calc(100% + 4px); left:50%; transform:translateX(-50%);
+  pointer-events:none; z-index:5; border-radius:8px; background:var(--card); color:var(--text);
+  transition:none;
+}
+.top #themeBtn.show .lbl { max-width:none; padding:4px 8px; border:1px solid var(--line); }
+@media (max-width:1023px) {
+  .top { position:relative; }
+  .top .chips { padding-bottom:6px; }
+  .top .clock-row { min-height:var(--control-size); }
+  .top .clock span { line-height:1.15; }
+  .top #themeBtn { position:static; transform:none; }
+  .top #themeBtn .lbl { top:calc(var(--control-size) + 6px); left:auto; right:0; transform:none; }
+  .top #themeBtn.show .lbl { padding:1px 6px; font-size:12px; line-height:1.2; }
+}
+@media (max-width:389px) {
+  .top { --control-size:40px; }
+  .top .chips { gap:4px; }
+  .top .chips #groupBtn { min-width:0; padding:4px 7px; gap:4px; font-size:16px; }
+  .top .chips .my-group-back { flex-basis:100%; }
+}
+@media (max-width:355px) {
+  .top { --control-size:36px; column-gap:5px; }
+  .top .clock-row { gap:3px; }
+  .top .clock span { font-size:23px; }
+  .top .chips { gap:3px; }
+}
+@media (max-width:314px) {
+  .top .chips { max-width:144px; display:grid; grid-template-columns:minmax(0, 1fr) var(--control-size); justify-items:center; }
+  .top .chips .my-group-back { grid-column:1 / -1; }
+  .top #themeBtn.show .lbl { max-width:76px; white-space:normal; }
+  .top .clock span { font-size:21px; }
+  .top .eyebrow { grid-column:1 / -1; }
+  .top .clock { grid-row:1; }
+}
+
+/* Decoration stays in the existing top padding, outside the controls. */
+.top, .desk .desk-bar { position:relative; }
+.pine-edges { display:none; }
+@media (forced-colors:none) {
+  .pine-edges:not([hidden]) {
+    display:block; pointer-events:none; user-select:none;
+    position:absolute; top:-20px; inset-inline:min(-16px, 50% - 50vw); height:42px;
+    overflow:hidden; background:radial-gradient(ellipse at 0 0, #57a88516, transparent 48%),
+      radial-gradient(ellipse at 100% 0, #efb34810, transparent 48%);
+  }
+  .pine-edges svg { position:absolute; inset:0 auto auto 0; width:min(45%, 162px); height:auto; }
+  .pine-edges svg:last-child { left:auto; right:0; transform:scaleX(-1); width:min(40%, 148px); }
+  .desk .pine-edges { top:0; inset-inline:0; }
+  .desk .pine-edges svg { width:182px; }
+  .desk .pine-edges svg:last-child { width:159px; }
+}
+
 #preview-notice {
   display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
   padding:5px 8px; gap:7px; color:#f4faff; background:#0c213e;
