@@ -1,0 +1,97 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const S = require('../site/snow.js');
+const edge = (width = 334, left = 14, right = 18) =>
+  ({ width, left, right, field: S.createField(width) });
+
+test('round arc, not a rectangular shelf, catches the first descending flake', () => {
+  const e = edge(100, 10, 20);
+  assert.equal(S.arc(0,100,10,20),10);
+  assert.equal(S.arc(2,100,10,20),4);
+  assert.equal(S.arc(100,100,10,20),20);
+  assert.equal(S.contact(2,-1,2,2,e),null);
+  assert.equal(S.contact(2,2,2,6,e).t,.5);
+  assert.equal(S.contact(0,-10,-1,3,e),null);
+  assert.equal(S.grip(1,e),0);
+  assert.equal(S.grip(98,e),0);
+  assert.equal(S.grip(52,e),1);
+});
+
+test('visible pile catches a flake before it reaches the original edge', () => {
+  const e = edge();
+  S.impact(e.field,.5,4,8,e.width);
+  const x = e.width/2, level = S.top(x,e);
+  assert.ok(level < -2);
+  assert.equal(S.contact(x,level-1,x,level+1,e).t,.5);
+  assert.equal(S.contact(x,level+.1,x,2,e),null);
+  assert.equal(S.contact(x,level+2,x,level-1,e),null);
+  assert.equal(S.contact(44,-5,44,-1,e),null);
+});
+
+test('swept collision finds a summit even when both segment ends miss', () => {
+  const e = edge(200);
+  S.impact(e.field,.5,4,8,e.width);
+  const hit = S.contact(70,-2.5,130,-2,e);
+  assert.ok(hit && hit.x>86 && hit.x<100);
+  assert.ok(Math.abs(S.top(hit.x,e) - (-2.5 + hit.t*.5)) < .07);
+  assert.equal(S.contact(70,-8,130,-5,e),null);
+});
+
+test('a flake lands locally, independently of CSS width, without leaving an unpainted stripe', () => {
+  for (const w of [45, 326, 740]) {
+    const e = edge(w);
+    S.impact(e.field,.42,2,7,w);
+    const occupied = Array.from(e.field).filter(h=>h>.1).length * w / (e.field.length-1);
+    assert.ok(occupied < 34, String(occupied));
+    assert.ok(S.sample(e.field,.42)>1.65);
+    assert.equal(S.sample(e.field,.88),0);
+  }
+});
+
+test('the pile cannot grow through the label or beyond the rounded corner', () => {
+  const e = edge(48, 18,18);
+  for (let i=0;i<500;i++) S.impact(e.field,.5,2,4,48,.21);
+  assert.ok(S.maxHeight(e.field)<=4.001);
+  assert.equal(S.top(0,e),18);
+  assert.equal(S.top(48,e),18);
+  assert.ok(S.top(24,e)>=-4.001);
+});
+
+test('shaking only removes existing snow near the pointer, and melt reaches zero', () => {
+  const e = edge();
+  S.impact(e.field,.18,2,7,e.width);
+  S.impact(e.field,.8,2,7,e.width);
+  const before = S.sample(e.field,.8);
+  const pieces = S.shake(e.field,.18,e.width);
+  assert.ok(pieces.length>0);
+  assert.ok(pieces.every(p => p.x<e.width/2 && p.amount>0 && p.amount<=p.height));
+  assert.ok(S.sample(e.field,.18)<.35);
+  assert.equal(S.sample(e.field,.8),before);
+  S.melt(e.field,1); assert.ok(S.sample(e.field,.8)<before);
+  assert.equal(S.melt(e.field,40),0);
+});
+
+test('flutter and drag depend on elapsed time and never stop a flake mid-air', () => {
+  const path = hz => {
+    const p = {x:38,y:0,r:2,speed:57,vy:57,vx:0,age:0,phase:0,frequency:1.55,
+      spin:.25,angle:0,parallax:.85};
+    for (let i=0;i<5*hz;i++) {
+      const was = p.y;
+      S.advance(p,1/hz,(i+1)/hz,1);
+      assert.ok(p.y>was);
+    }
+    return p;
+  };
+  const low = path(20), high = path(120);
+  assert.ok(Math.abs(low.x-high.x)<1.5 && Math.abs(low.y-high.y)<1);
+  assert.ok(low.x!==38 && low.y>245 && low.y<325);
+});
+
+test('bounded work on a phone, low-memory desktop and 4k panel', () => {
+  for (const [w,h,mem,cores] of [[393,851,8,8],[3440,1440,4,4],[3840,2160,16,12]]) {
+    const b = S.budget(w,h,3,mem,cores);
+    assert.ok(b.scale*b.scale*w*h<=1600001);
+    assert.ok(b.count<=60 && b.debris<=24 && b.frameMs>=1000/30);
+    assert.ok(S.createField(w).length<=257);
+  }
+});

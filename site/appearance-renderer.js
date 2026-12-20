@@ -1,0 +1,516 @@
+// Preview renderer. Drifts are local to the cards. Only the falling flakes are viewport-fixed.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./snow.js'));
+  else root.UTGTAppearanceRenderer = factory(root.UTGTSnow);
+})(typeof window === 'object' ? window : null, function (S) {
+  'use strict';
+  const { maxDepth, budget, createField, impact, melt, maxHeight, collision, clamp } = S;
+  const snowTargets = '.lesson, .tabs button, .group-chip, .theme-btn, .tile, details.news > summary';
+  const shapes = {
+    snow: true,
+    rain: [38, 210, 130, ['#679ac8', '#8abbee']],
+    leaves: [24, 28, 26, ['#bf6128', '#a54731', '#d7973f']],
+    petals: [25, 17, 22, ['#dc81a0', '#eaa1b9', '#c590cd']],
+    lights: [16, 4, 8, ['#d2a044', '#8dace8']]
+  };
+  const random = (a, b) => a + Math.random() * (b - a);
+
+
+  function depth(previous, snowfall, intensity, seconds) {
+    const limit = maxDepth * intensity / 100;
+    return clamp(previous + (snowfall ? .17 * intensity / 100 : -.42) * seconds, 0, limit);
+  }
+  function shed(previous) { return Math.max(0, previous - Math.max(.7, previous * .48)); }
+  function create(win, doc) {
+    const layer = doc.createElement('canvas');
+    layer.className = 'appearance-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    let ctx;
+    try { ctx = layer.getContext('2d'); } catch (_) { /* Canvas optional */ }
+    if (!ctx) return { configure() {}, visibility() {} };
+
+    let prefs = { mode: 'off', intensity: 0 }, visual = { effect: 'none' }, reduced = false;
+    let width = 0, height = 0, limits = null, resizePending = true;
+    let particles = [], debris = [], raf = 0, last = 0, next = 0, clock = 0, lastMelt = 0;
+    const fields = new Map(), attached = new Map(), sprites = new Map();
+    let observer, resizeObserver, scanPending = true, dirty = true, targets = [], visible = [];
+    let dark = true, movingUntil = 0;
+    const collecting = () => visual.effect === 'snow' && prefs.accumulation && !reduced;
+    const allowed = () => !reduced && prefs.mode !== 'off' && prefs.intensity > 0 && prefs.accumulation &&
+      !(prefs.mode === 'manual' && prefs.manual === 'none');
+
+    function keyFor(el) {
+      if (el.matches('.lesson')) {
+        const name = el.dataset.snowId || el.dataset.key || el.textContent.trim().slice(0, 100);
+        return 'lesson:' + (el.parentElement.id || '') + ':' + name;
+      }
+      if (el.id) return 'id:' + el.id;
+      if (el.matches('.tabs button')) return 'tab:' +
+        (el.dataset.date || el.textContent.trim().replace(/\s+/g, ' '));
+      if (el.matches('.tile')) return 'tile:' + (el.dataset.kind || el.textContent.trim().slice(0, 25));
+      return 'other:' + el.tagName + ':' + el.className;
+    }
+
+    // Only create a small canvas after the first real impact. It scrolls, scales and
+    // moves with its own card, independently of repainting the full-screen layer.
+    function drawCap(e) {
+      const field = e.field, w = e.width, peak = maxHeight(field);
+      if (peak < .1) {
+        if (e.canvas) { e.canvas.remove(); e.canvas = null; }
+        return;
+      }
+      const baseline = maxDepth + 2, h = baseline + Math.ceil(Math.max(e.left, e.right)) + 2;
+      if (!e.canvas) {
+        const canvas = doc.createElement('canvas');
+        canvas.className = 'utgt-snow-drift';
+        canvas.setAttribute('aria-hidden', 'true');
+        canvas.style.cssText = 'display:block;position:absolute;pointer-events:none;user-select:none;z-index:1;';
+        if (e.relative) e.el.style.position = 'relative';
+        e.el.appendChild(canvas);
+        e.canvas = canvas;
+      }
+      const canvas = e.canvas;
+      const scale = Math.min(win.devicePixelRatio || 1, 2);
+      const pixelW = Math.ceil(w * scale), pixelH = Math.ceil(h * scale);
+      if (canvas.width !== pixelW || canvas.height !== pixelH || e.resized) {
+        canvas.width = pixelW;
+        canvas.height = pixelH;
+        Object.assign(canvas.style, {
+          width: w + 'px', height: h + 'px', top: -(baseline + e.borderY) + 'px', left: -e.borderX + 'px'
+        });
+      }
+      const c = canvas.getContext('2d');
+      if (!c) return;
+      c.setTransform(pixelW / w, 0, 0, pixelH / h, 0, baseline * pixelH / h);
+      c.clearRect(0, -baseline, w, h);
+      const ice = c.createLinearGradient(0, -Math.max(1.6, peak), 0, 1.15);
+      ice.addColorStop(0, '#ffffff');
+      ice.addColorStop(.58, '#edf8ff');
+      ice.addColorStop(.93, dark ? '#b9dbf2' : '#9fc6e5');
+      ice.addColorStop(1, dark ? '#88b4d7' : '#76a6cc');
+      c.fillStyle = ice;
+      c.strokeStyle = dark ? 'rgba(255,255,255,.9)' : 'rgba(115,167,207,.75)';
+      c.lineWidth = dark ? .65 : .8;
+      // Separate paths at bare patches. Never stroke a line across untouched snow.
+      const base = x => S.arc(x, w, e.left, e.right);
+      const step = w / (field.length - 1);
+      let start = -1;
+      for (let i = 0; i <= field.length; i++) {
+        const x = step * i;
+        if (i < field.length && field[i] * S.grip(x, e) >= .1) {
+          if (start < 0) start = Math.max(0, i - 1);
+          continue;
+        }
+        if (start < 0) continue;
+        const end = Math.min(i, field.length - 1);
+        const a = step * start, b = step * end;
+        c.beginPath();
+        c.moveTo(a, base(a));
+        for (let k = start + 1; k < end; k++) {
+          const u = k * step, y = S.top(u, e);
+          c.quadraticCurveTo(u, y, u + step * .5, (y + S.top(u + step, e)) * .5);
+        }
+        c.lineTo(b, base(b));
+        c.stroke();
+        for (let k = end; k >= start; k--) c.lineTo(k * step, base(k * step) + .36);
+        c.closePath();
+        c.fill();
+        start = -1;
+      }
+      e.resized = false;
+    }
+
+    function release(e) {
+      if (resizeObserver) resizeObserver.unobserve(e.el);
+      if (e.canvas) e.canvas.remove();
+      if (e.relative && e.el.style.position === 'relative') e.el.style.position = e.oldPosition;
+      attached.delete(e.el);
+    }
+    function clearCaps() {
+      if (observer) observer.disconnect();
+      if (resizeObserver) resizeObserver.disconnect();
+      observer = resizeObserver = null;
+      for (const e of attached.values()) release(e);
+      fields.clear();
+      targets = []; visible = []; scanPending = dirty = true;
+    }
+    function observe() {
+      if (observer || !win.MutationObserver) return;
+      observer = new win.MutationObserver(changes => {
+        for (const r of changes) {
+          if (r.type === 'attributes') {
+            if (r.attributeName === 'hidden' || r.target.matches(snowTargets)) scanPending = true;
+            dirty = true;
+          } else {
+            const relevant = node => node.nodeType === 1 && !node.classList.contains('utgt-snow-drift');
+            if (Array.from(r.addedNodes).some(relevant) || Array.from(r.removedNodes).some(relevant)) {
+              scanPending = dirty = true;
+              break;
+            }
+          }
+        }
+      });
+      observer.observe(doc.body, {subtree:true, childList:true, attributes:true,
+        attributeFilter:['class', 'hidden', 'open', 'data-snow-id']});
+      if (win.ResizeObserver) {
+        resizeObserver = new win.ResizeObserver(() => { dirty = true; });
+        resizeObserver.observe(doc.body);
+      }
+    }
+    function scan() {
+      const matches = new Set(doc.querySelectorAll(snowTargets));
+      for (const e of attached.values()) {
+        if (!matches.has(e.el) || e.el.closest('dialog,[hidden]') || e.key !== keyFor(e.el)) release(e);
+        else if (e.canvas && e.canvas.parentNode !== e.el) { e.canvas = null; e.redraw = true; }
+      }
+      for (const el of matches) {
+        if (attached.has(el) || el.closest('dialog,[hidden]')) continue;
+        const key = keyFor(el);
+        const entry = { el, key, field: fields.get(key), canvas: null, oldPosition: el.style.position,
+          relative: win.getComputedStyle(el).position === 'static', width: 0, redraw: true };
+        attached.set(el, entry);
+        if (resizeObserver) resizeObserver.observe(el);
+      }
+      if (fields.size > 200) {
+        const here = new Set(Array.from(attached.values(), e => e.key));
+        for (const key of fields.keys()) {
+          if (!here.has(key)) fields.delete(key);
+          if (fields.size <= 150) break;
+        }
+      }
+      scanPending = false;
+      dirty = true;
+    }
+    function geometry() {
+      const found = [], all = [];
+      // Batch layout reads before attaching or painting any new element.
+      const tabs = doc.querySelector('.tabs'), rail = tabs && tabs.getBoundingClientRect();
+      for (const e of attached.values()) {
+        const box = e.el.getBoundingClientRect();
+        if (box.width < 18 || box.height < 12 || box.right < 0 || box.left > width) continue;
+        const w = e.el.offsetWidth || box.width, h = e.el.offsetHeight || box.height;
+        const style = win.getComputedStyle(e.el);
+        if (style.visibility === 'hidden' || style.display === 'none') continue;
+        const radius = v => Math.min(parseFloat(v) || 0, w * .5, h * .5);
+        const left = radius(style.borderTopLeftRadius), right = radius(style.borderTopRightRadius);
+        const bx = parseFloat(style.borderLeftWidth) || 0, by = parseFloat(style.borderTopWidth) || 0;
+        if (!e.field) {
+          e.field = createField(w);
+          fields.set(e.key, e.field);
+        }
+        if (e.width !== w || left !== e.left || right !== e.right || bx !== e.borderX || by !== e.borderY) {
+          Object.assign(e, {width:w, left, right, borderX:bx, borderY:by, resized:true, redraw:true});
+        }
+        const tab = tabs && tabs.contains(e.el);
+        e.limit = tab ? 3.6 : h < 54 ? 4.4 : maxDepth;
+        e.box = box;
+        e.elHeight = h;
+        all.push(e);
+        if (box.top < 0 || box.top > height + maxDepth) continue;
+        // Don't catch on the hidden part of the horizontal strip or behind a sticky header.
+        if (rail && !tab && box.top >= rail.top && box.top < rail.bottom && box.left < rail.right && box.right > rail.left) continue;
+        e.xmin = tab ? Math.max(box.left, rail.left) : box.left;
+        e.xmax = tab ? Math.min(box.right, rail.right) : box.right;
+        if (e.xmax > e.xmin) found.push(e);
+      }
+      targets = found.sort((a,b) => a.box.top - b.box.top);
+      visible = all;
+      dirty = false;
+    }
+    function refreshPalette() {
+      const mode = doc.documentElement.dataset.theme;
+      const isDark = mode === 'dark' || (mode !== 'light' && win.matchMedia('(prefers-color-scheme: dark)').matches);
+      if (dark !== isDark) {
+        dark = isDark;
+        sprites.clear();
+        for (const e of attached.values()) e.redraw = true;
+      }
+    }
+    function resize() {
+      const w = doc.documentElement.clientWidth, h = win.innerHeight;
+      limits = budget(w, h, win.devicePixelRatio, win.navigator.deviceMemory, win.navigator.hardwareConcurrency);
+      layer.width = Math.max(1, Math.ceil(w * limits.scale));
+      layer.height = Math.max(1, Math.ceil(h * limits.scale));
+      ctx.setTransform(limits.scale, 0, 0, limits.scale, 0, 0);
+      if (width && w !== width) for (const p of particles) p.x *= w / width;
+      width = w; height = h;
+      resizePending = false;
+      dirty = scanPending = true;
+      refreshPalette();
+    }
+
+    // Small distant flakes have a soft optical edge. Nearby ones rotate around
+    // their centres. Cache the outlines instead of drawing paths for every frame.
+    function sprite(crystal) {
+      if (sprites.has(crystal)) return sprites.get(crystal);
+      const canvas = doc.createElement('canvas');
+      canvas.width = canvas.height = 48;
+      const c = canvas.getContext('2d');
+      c.translate(24, 24);
+      const halo = c.createRadialGradient(0,0,1,0,0,24);
+      halo.addColorStop(0, dark ? '#f5fcff' : '#81acd8');
+      halo.addColorStop(.45, dark ? 'rgba(230,246,255,.82)' : 'rgba(105,157,205,.74)');
+      halo.addColorStop(1, dark ? 'rgba(199,226,255,0)' : 'rgba(137,186,228,0)');
+      c.fillStyle = halo;
+      c.globalAlpha = crystal ? .45 : 1;
+      c.fillRect(-24,-24,48,48);
+      c.globalAlpha = 1;
+      if (crystal) {
+        c.lineCap = 'round';
+        c.beginPath();
+        for (let i=0; i<6; i++) {
+          c.moveTo(0,0); c.lineTo(0,-18);
+          c.moveTo(-5,-14); c.lineTo(0,-9); c.lineTo(5,-14);
+          c.rotate(Math.PI / 3);
+        }
+        c.strokeStyle = dark ? '#dff3ff' : '#6193bf';
+        c.lineWidth = 3.2;
+        c.stroke();
+        c.strokeStyle = '#fff';
+        c.lineWidth = dark ? 1.8 : 1;
+        c.stroke();
+      } else {
+        c.beginPath(); c.arc(0,0,10,0,2*Math.PI);
+        c.fillStyle = dark ? '#f6fcff' : '#deefff'; c.fill();
+      }
+      sprites.set(crystal, canvas);
+      return canvas;
+    }
+    function flake(initial) {
+      const x = random(0, width), z = Math.random(), near = z > .84;
+      const r = near ? random(2.9,4.1) : .85 + z * 1.68;
+      const speed = 26 + 40 * z + random(-3, 10);
+      // Air also enters from depth, between rows. Fade newly arriving flakes in
+      // *below* higher ledges, never tunnel through them to seed the lower cards.
+      let y = initial ? random(0, height) : -r - random(1, 25);
+      if (!initial && Math.random() < .72) {
+        y = random(0, height * .9);
+        for (const e of targets) {
+          if (x >= e.xmin && x <= e.xmax && y < e.box.top && e.box.top - y < speed * .58 + 10) {
+            y = e.box.top + 6;
+          }
+        }
+      }
+      return { x, y, r, speed, vy:speed, vx:random(-5,5), parallax:.6 + .65*z,
+        phase:random(0,6.28), frequency:random(1.1,2.4), spin:random(-1.3,1.3), angle:random(0,6.28),
+        age:initial || y < 0 ? 1 : 0, crystal:near, alpha:.48 + .49*z };
+    }
+    function deposit(p, x0, y0) {
+      let best = null, edge;
+      const foot = p.r * (p.crystal ? .96 : .82);
+      for (const e of targets) {
+        const b = e.box;
+        if (b.top - maxDepth > p.y + foot) break;
+        if (Math.max(p.x,x0) < e.xmin || Math.min(p.x,x0) > e.xmax || y0 + foot > b.top + Math.max(e.left,e.right)) continue;
+        const sx = e.width / b.width, sy = e.elHeight / b.height;
+        const hit = S.contact((x0-b.left)*sx, (y0+foot-b.top)*sy,
+          (p.x-b.left)*sx, (p.y+foot-b.top)*sy, e);
+        if (!hit || (best && hit.t >= best.t)) continue;
+        const x = hit.x / sx + b.left;
+        if (x < e.xmin || x > e.xmax) continue;
+        best = hit; edge = e;
+      }
+      if (!edge) return false;
+      // Surface normal controls sticking. A steep or already loaded lip sheds powder.
+      const grip = S.grip(best.x,edge);
+      const amount = (.64 + p.r * .48) * grip;
+      const limit = edge.limit * (.62 + .38 * prefs.intensity / 100);
+      if (amount > .06 && p.age > .12) {
+        const u = best.x / edge.width;
+        if (S.sample(edge.field, u) > limit * .88 && prefs.physics && p.r > 2.3) {
+          drop(edge, S.shake(edge.field, u, edge.width));
+        }
+        impact(edge.field, u, amount, limit, edge.width, p.vx * .009);
+        edge.redraw = true;
+      } else if (grip < .15 && prefs.physics && debris.length < limits.debris) {
+        debris.push({x:p.x, y:p.y, vx:(best.x < edge.width/2 ? -1 : 1) * 16,
+          vy:p.vy * .55, r:p.r*.6, life:.32});
+      }
+      return true;
+    }
+    function paintSnow(dt, intensity) {
+      const count = Math.min(limits.count, Math.ceil(limits.count * Math.sqrt(intensity)));
+      while (particles.length < count) particles.push(flake(true));
+      particles.length = count;
+      for (let i=0; i<count; i++) {
+        const p = particles[i], x0 = p.x, y0 = p.y;
+        S.advance(p, dt, clock, visual.wind || 0);
+        if (p.y > height+7 || p.x < -9 || p.x > width+9 || (collecting() && deposit(p,x0,y0))) {
+          particles[i] = flake(false);
+          continue;
+        }
+        const size = 1.44 * p.r;
+        ctx.globalAlpha = p.alpha * Math.min(1,p.age * 2.3);
+        if (p.crystal) {
+          ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.angle);
+          ctx.drawImage(sprite(true), -size,-size,2*size,2*size);
+          ctx.restore();
+        } else {
+          ctx.drawImage(sprite(false),p.x-size,p.y-size,2*size,2*size);
+        }
+      }
+    }
+    function drop(e, dislodged) {
+      if (!dislodged.length) return;
+      const n = Math.min(limits.debris - debris.length, Math.ceil(dislodged.length * .65));
+      for (let i = 0; i < n; i++) {
+        const piece = dislodged[Math.floor((i + Math.random()) * dislodged.length / n)];
+        debris.push({ x:e.box.left + piece.x,
+          y:e.box.top + S.arc(piece.x,e.width,e.left,e.right) - piece.height,
+          vx:random(-34,34), vy:random(-40,-6), r:clamp(piece.amount * .75,.7,2.5), life:random(.35,.68) });
+      }
+    }
+    function paintDebris(dt) {
+      ctx.fillStyle = dark ? '#e5f4ff' : '#92b8d9';
+      for (let i=debris.length-1;i>=0;i--) {
+        const p=debris[i];
+        p.life-=dt; p.x+=p.vx*dt; p.vy+=315*dt; p.y+=p.vy*dt;
+        if (p.life<=0 || p.y>height) { debris.splice(i,1); continue; }
+        ctx.globalAlpha=Math.min(.94, p.life*3.1);
+        ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,2*Math.PI);ctx.fill();
+      }
+    }
+
+    // Preserve the other modes of the isolated appearance demo.
+    function particle(shape, initial) {
+      return {x:random(0,width), y:initial ? random(-16,height+3):random(-80,-5),
+        r:random(.75,2.5), speed:shape[1]+random(0,shape[2]), phase:random(0,Math.PI*2),
+        color:shape[3][Math.floor(random(0,shape[3].length))], ornate:Math.random()<.2};
+    }
+    function paintParticles(dt, opacity) {
+      const kind = visual.effect;
+      const shape = shapes[kind];
+      if (!shape || reduced) return;
+      const count = Math.min(limits.count, Math.round(shape[0]*opacity*Math.min(1.2,width/560+.5)));
+      while (particles.length < count) particles.push(particle(shape,true));
+      particles.length = count;
+      for (let i=0;i<count;i++) {
+        const p=particles[i];
+        p.phase += dt*(kind==='lights'?.9:1.5);
+        p.y += p.speed*dt;
+        p.x += (Math.sin(p.phase)*15 + (visual.wind || 0)*2)*dt;
+        if (p.y > height+12) { particles[i]=particle(shape,false); continue; }
+        if (p.x < -10) p.x=width+9;
+        if (p.x > width+10) p.x=-9;
+        ctx.globalAlpha = kind === 'lights' ? .44 : .48;
+        ctx.fillStyle=ctx.strokeStyle=p.color;ctx.beginPath();
+        if (kind==='rain') {
+          ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+(visual.wind||0)*.5,p.y+7+p.r*2);ctx.lineWidth=1;ctx.stroke();
+        } else if(kind==='lights' && p.ornate) {
+          for(let k=0;k<8;k++){const a=k*Math.PI/4,r=p.r*(k%2?.42:1.45);ctx.lineTo(p.x+Math.cos(a)*r,p.y+Math.sin(a)*r);}ctx.fill();
+        } else if(kind==='petals' && p.ornate) {
+          for(let k=0;k<5;k++){const a=p.phase+k*Math.PI*.4,x=p.x+Math.cos(a)*p.r,y=p.y+Math.sin(a)*p.r;ctx.moveTo(x+p.r*.5,y);ctx.arc(x,y,p.r*.5,0,2*Math.PI);}ctx.fill();
+        } else {
+          if(kind==='lights')ctx.arc(p.x,p.y,p.r,0,2*Math.PI);
+          else ctx.ellipse(p.x,p.y,p.r*1.6,p.r*.65,p.phase,0,2*Math.PI);ctx.fill();
+        }
+      }
+    }
+    function atmosphere(opacity) {
+      const kind=visual.effect;
+      if(kind==='sun'||kind==='cloud') {
+        const h=Math.min(height*.23,170),g=ctx.createLinearGradient(0,0,0,h);
+        g.addColorStop(0,kind==='sun'?'#efaf40':'#83a7cf');g.addColorStop(1,'transparent');
+        ctx.globalAlpha=.13*opacity;ctx.fillStyle=g;ctx.fillRect(0,0,width,h);
+      }
+      if(visual.holiday) {
+        const left=visual.holiday[5],right=visual.holiday[6];
+        ctx.globalAlpha=.25+opacity*.27;ctx.fillStyle=visual.holiday[0]==='victory'?'#9d6841':'#bb8a44';
+        ctx.font='18px system-ui,sans-serif';ctx.textAlign='center';
+        ctx.fillText(left,18,height-17);ctx.fillText(right,width-18,height-17);
+      }
+    }
+    function settle() {
+      const falling = collecting();
+      const elapsed = clock - lastMelt;
+      if (elapsed < (falling ? 1 : .12)) return;
+      lastMelt = clock;
+      // Light settling continues under snowfall, so an old surface never turns into a flat bar.
+      let any = false;
+      for (const field of fields.values()) {
+        if (falling) {
+          const compact = Math.exp(-.012 * elapsed);
+          for (let i=0; i<field.length; i++) field[i] *= compact;
+        } else if (melt(field, elapsed) > .09) any = true;
+      }
+      if (!falling && !any) clearCaps();
+      else for (const e of attached.values()) if (e.canvas) e.redraw = true;
+    }
+    function active() {
+      return prefs.mode !== 'off' && prefs.intensity > 0 &&
+        ((!reduced && !!shapes[visual.effect]) || visual.effect === 'sun' || visual.effect === 'cloud' ||
+          !!visual.holiday || debris.length > 0 || attached.size > 0);
+    }
+    function tick(time) {
+      raf = 0;
+      if (doc.hidden || !active()) { sync(); return; }
+      if (resizePending) resize();
+      if (time + 1 < next) { raf = win.requestAnimationFrame(tick); return; }
+      const dt = last ? Math.min((time - last)/1000, .08) : limits.frameMs / 1000;
+      last = time;
+      next = Math.max(time, next + limits.frameMs);
+      if (next <= time + 1) next = time + limits.frameMs;
+      clock += dt;
+      if (scanPending && observer) scan();
+      if (observer && (dirty || time < movingUntil)) geometry();
+      ctx.clearRect(0,0,width,height);
+      const intensity = prefs.intensity / 100;
+      atmosphere(intensity);
+      if (visual.effect === 'snow' && !reduced) paintSnow(dt,intensity);
+      else if (visual.effect !== 'snow') paintParticles(dt,intensity);
+      paintDebris(dt);
+      if (fields.size) settle();
+      for (const e of visible) if (e.redraw) { drawCap(e); e.redraw = false; }
+      ctx.globalAlpha=1;
+      if ((!reduced && shapes[visual.effect]) || debris.length || fields.size) raf = win.requestAnimationFrame(tick);
+      else if (!active()) layer.remove();
+    }
+    function sync() {
+      if (raf) win.cancelAnimationFrame(raf);
+      raf = last = next = 0;
+      if (!allowed()) { clearCaps(); debris = []; }
+      else if (collecting() || fields.size) { observe(); scanPending = dirty = true; }
+      if (!active() || doc.hidden) {
+        layer.remove();
+        if (!active()) particles = [];
+        return;
+      }
+      if (!layer.isConnected) { doc.body.appendChild(layer); resizePending=true; }
+      raf=win.requestAnimationFrame(tick);
+    }
+    doc.addEventListener('click', event => {
+      if (!prefs.physics || !allowed() || !limits) return;
+      const el = event.target.closest(snowTargets), e = el && attached.get(el);
+      if (!e || !e.field || !e.canvas) return;
+      const rect = el.getBoundingClientRect();
+      e.box = rect;
+      const u = event.detail ? clamp((event.clientX - rect.left) / rect.width, 0, 1) : .5;
+      drop(e, S.shake(e.field, u, e.width));
+      e.redraw = dirty = true;
+    }, true);
+    doc.addEventListener('scroll', () => { dirty=true; }, {capture:true, passive:true});
+    function motionStart(e) {
+      if (!observer || !e.target.matches(snowTargets + ',.full,.list,.wrap,.tabs')) return;
+      movingUntil = win.performance.now() + 700;
+    }
+    doc.addEventListener('transitionrun',motionStart,true);
+    doc.addEventListener('animationstart',motionStart,true);
+    doc.addEventListener('transitionend',()=>{ dirty=true; },true);
+    doc.addEventListener('animationend',()=>{ dirty=true; },true);
+    if (win.MutationObserver) {
+      new win.MutationObserver(refreshPalette).observe(doc.documentElement, {attributes:true,attributeFilter:['data-theme']});
+    }
+    win.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',refreshPalette);
+    win.addEventListener('resize',()=>{ resizePending=dirty=true; if(!raf && active()) sync(); },{passive:true});
+    doc.addEventListener('visibilitychange',sync);
+    return {
+      configure(nextPrefs,nextVisual,motion) {
+        if (visual.effect !== nextVisual.effect || motion || nextPrefs.mode === 'off') particles=[];
+        prefs=nextPrefs;visual=nextVisual;reduced=motion;
+        sync();
+      },
+      visibility:sync
+    };
+  }
+  return {create,budget,depth,shed,collision,createField,impact,melt,maxHeight,maxDepth};
+});

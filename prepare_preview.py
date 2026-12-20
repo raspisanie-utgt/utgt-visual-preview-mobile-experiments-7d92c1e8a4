@@ -1,0 +1,69 @@
+"""Apply the snow preview only to a disposable site checkout. Never edit the schedule repository."""
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def change(path, old, new):
+    text = path.read_text(encoding="utf-8")
+    if text.count(old) != 1:
+        raise ValueError(f"{path.name}: expected one marker {old[:40]!r}")
+    path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def prepare(root):
+    site = root / "site"
+    if not (site / "appearance-rules.js").is_file() or site.resolve() == (HERE / "site").resolve():
+        raise ValueError("Expected the isolated appearance demo checkout")
+    for filename in ("snow.js", "appearance-renderer.js"):
+        shutil.copyfile(HERE / "site" / filename, site / filename)
+    rules = site / "appearance-rules.js"
+    change(rules, "mode: 'off', manual: 'snow', intensity: 45",
+           "mode: 'manual', manual: 'snow', intensity: 65")
+    change(rules, "'utgt-appearance-v1'", "'utgt-appearance-preview-v4'")
+    change(rules, "'utgt-ukhta-weather-v1'", "'utgt-ukhta-weather-preview-v1'")
+
+    page = site / "index.html"
+    change(page, '<script src="appearance-renderer.js" defer></script>',
+           '<script src="snow.js" defer></script>\n  <script src="appearance-renderer.js" defer></script>')
+    change(page, "<body>", """<body>
+  <div id="preview-notice" role="note">Тестовая версия · Снег V4</div>""")
+    with (site / "appearance.css").open("a", encoding="utf-8") as css:
+        css.write("""
+#preview-notice {
+  text-align: center; padding: 6px 12px; color: #e3f4ff; background: #193556;
+  font: 600 12px/1.35 system-ui, sans-serif; letter-spacing: .03em;
+}
+.lesson.now::before, .lesson.next::before { z-index: 2; }
+/* The horizontal desktop scroller otherwise clips the snow above the date buttons. */
+.desk .desk-bar .tabs { padding-block: 5px; margin-block: -5px; }
+""")
+    # The demo is a subpath of the same origin. Leave the real group's preferences,
+    # daily visit count, service worker registration and offline caches alone.
+    for path in (site / "app.js", page, site / "room-survey.js"):
+        text = path.read_text(encoding="utf-8")
+        text = re.sub(r"""(['"])utgt-(?!desk['"])""", r"\1utgt-preview-", text)
+        path.write_text(text, encoding="utf-8")
+    app = site / "app.js"
+    code = app.read_text(encoding="utf-8")
+    counter = code[code.index("    // Анонимный счётчик устройств"):code.index("    // Проверка интернета для значка")]
+    if "fetch(COUNTER" not in counter:
+        raise ValueError("Check the demo visit counter")
+    code = code.replace(counter, "")
+    app.write_text(re.sub(r"(?m)^  var COUNTER = .+\n", "", code), encoding="utf-8")
+    worker = site / "sw.js"
+    change(worker, 'utgt-__BUILD__', 'utgt-preview-__BUILD__')
+    change(worker, 'return k !== CACHE;', 'return k.startsWith("utgt-preview-") && k !== CACHE;')
+    change(worker, 'url.origin !== location.origin', '!url.href.startsWith(self.registration.scope)')
+    refresh = site / "force-refresh.js"
+    change(refresh, 'location.href.startsWith(r.scope)', 'r.scope === new URL("./", location.href).href')
+    code = refresh.read_text(encoding="utf-8")
+    old = next(line for line in code.splitlines() if 'await Promise.all(keys.filter' in line)
+    change(refresh, old, """        await Promise.all(keys.filter(k => k.startsWith('utgt-preview-')).map(k => caches.delete(k)));""")
+
+
+if __name__ == "__main__":
+    prepare(Path(sys.argv[1]))
