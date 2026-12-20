@@ -8,28 +8,37 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const ease = x => x * x * (3 - 2 * x);
 
-  function budget(width, height, dpr, memory, cores) {
+  function budget(width, height, dpr, memory, cores, compact = false) {
     const mobile = width < 700 || (memory && memory <= 4) || (cores && cores <= 4);
     return {
-      scale: Math.min(mobile ? 1 : Math.min(1.5, dpr || 1), Math.sqrt(1100000 / Math.max(1, width * height))),
+      scale: Math.min(compact ? .78 : mobile ? 1 : Math.min(1.5, dpr || 1),
+        Math.sqrt((compact ? 420000 : 1100000) / Math.max(1, width * height))),
       // Cadence for painting settled snow and other effects, not falling flakes.
-      count: mobile ? 30 : 60, debris: mobile ? 10 : 24, frameMs: mobile ? 1000 / 24 : 1000 / 30
+      count: compact ? 16 : mobile ? 30 : 60, debris: compact ? 6 : mobile ? 10 : 24,
+      frameMs: mobile || compact ? 1000 / 24 : 1000 / 30
     };
   }
   // Use slightly larger flakes on wide displays to keep coverage stable,
   // without scaling the number of draws with the entire area of a 4K monitor.
-  function powderBudget(width, height) {
+  function powderBudget(width, height, compact = false) {
     const area = Math.max(1, width * height);
     const size = Math.max(1, Math.sqrt(area / 950000));
+    if (compact) return { area: .4 * area / (size * size), size: size * 1.29 };
     return { area: area / (size * size), size };
   }
-  // Only sacrifice smooth upscaling if this viewport consistently misses
+  function stormBudget(width, height, compact) {
+    const area = width * height;
+    return compact
+      ? { count: Math.round(Math.min(320, 52 + area / 2600)), radius: 1.62 }
+      : { count: Math.round(Math.min(1800, 260 + area / 530)), radius: 1 };
+  }
+  // Only reduce detail if this viewport consistently misses
   // refreshes. Ignore a single layout hiccup, startup and background pauses.
   function scaleGuard() {
     let score = 0;
     return seconds => {
-      if (score === 6 || !seconds || seconds > .15) return false;
-      score = Math.max(0, score + (seconds > .024 ? 1 : -1));
+      if (score === 6 || !seconds || seconds > .35) return false;
+      score = clamp(score + (seconds > .08 ? 2 : seconds > .024 ? 1 : -1), 0, 6);
       return score === 6;
     };
   }
@@ -157,5 +166,5 @@
     p.age += seconds;
   }
   return { maxDepth, budget, createField, maxHeight, sample, arc, grip, top, contact, collision, impact,
-    melt, shake, advance, clamp, snowfall, powderBudget, scaleGuard };
+    melt, shake, advance, clamp, snowfall, powderBudget, stormBudget, scaleGuard };
 });

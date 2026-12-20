@@ -134,3 +134,25 @@ test('switch resampling once per slow viewport, never for a single dropped frame
   assert.equal(slow(1/30),false);
   assert.equal(S.scaleGuard()(1/30),false);
 });
+
+test('a severely overloaded viewport can also enter compact mode after sustained stalls', () => {
+  const slow = S.scaleGuard();
+  for (const dt of [0, 3, .24, .016, .016, .75]) assert.equal(slow(dt),false);
+  for (let i=0; i<2; i++) assert.equal(slow(.2),false);
+  assert.equal(slow(.2),true);
+  assert.equal(slow(.2),false);
+});
+
+test('compact rendering reduces work while keeping the shower and snowstorm visible', () => {
+  for (const [w,h] of [[320,568],[390,844],[915,412],[1366,768],[3840,2160]]) {
+    const regular = S.budget(w,h,3,2,4), low = S.budget(w,h,3,2,4,true);
+    assert.ok(low.count > 0 && low.count < regular.count && low.debris < regular.debris);
+    assert.ok(low.scale < regular.scale && low.scale**2*w*h <= 420001);
+    const full = S.powderBudget(w,h), light = S.powderBudget(w,h,true);
+    assert.ok(light.area < full.area/2 && light.size > full.size);
+    assert.ok(light.area * light.size**2 > .6*w*h);
+    const storm = S.stormBudget(w,h,false), small = S.stormBudget(w,h,true);
+    assert.ok(small.count > 0 && small.count < storm.count && small.count <= 320);
+    assert.ok(small.radius > storm.radius);
+  }
+});

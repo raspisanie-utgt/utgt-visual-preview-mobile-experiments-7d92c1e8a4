@@ -35,7 +35,7 @@
     const fields = new Map(), attached = new Map(), sprites = new Map();
     let observer, resizeObserver, scanPending = true, dirty = true, targets = [], visible = [];
     let dark = true, movingUntil = 0, weather = S.snowfall(0), covered = false;
-    let density, slowScale;
+    let density, slowScale, compact = false;
     const powder = [];
     // Drops per megapixel, ordered from distant drizzle to the nearest streaks.
     const rain = [
@@ -237,10 +237,10 @@
     }
     function resize() {
       const w = doc.documentElement.clientWidth, h = win.innerHeight;
-      limits = budget(w, h, win.devicePixelRatio, win.navigator.deviceMemory, win.navigator.hardwareConcurrency);
+      limits = budget(w, h, win.devicePixelRatio, win.navigator.deviceMemory, win.navigator.hardwareConcurrency,compact);
       layer.width = Math.max(1, Math.ceil(w * limits.scale));
       layer.height = Math.max(1, Math.ceil(h * limits.scale));
-      density = S.powderBudget(w,h);
+      density = S.powderBudget(w,h,compact);
       slowScale = S.scaleGuard();
       layer.style.imageRendering = '';
       ctx.setTransform(limits.scale, 0, 0, limits.scale, 0, 0);
@@ -536,7 +536,16 @@
       const raining = visual.effect === 'rain' && !reduced;
       const ledgesDue = time + 1 >= next;
       if (!snow && !raining && !ledgesDue) { raf = win.requestAnimationFrame(tick); return; }
-      if ((snow || raining) && last && slowScale((time-last)/1000)) layer.style.imageRendering='pixelated';
+      if ((snow || raining) && last && slowScale((time-last)/1000)) {
+        // Keep the user's intensity and the existing snowbanks. Only the
+        // transparent moving surface and particle budget change for this page.
+        if (!compact) {
+          compact = true;
+          resize();
+          // Avoid missing the first gust again on phones without hardware hints.
+          doc.dispatchEvent(new win.CustomEvent('wintercompact'));
+        } else layer.style.imageRendering='pixelated';
+      }
       const dt = last ? Math.min((time - last)/1000, .08) : (snow || raining ? 1/60 : limits.frameMs/1000);
       last = time;
       if (ledgesDue) next = (time-next >= limits.frameMs-1 ? time : next) + limits.frameMs;

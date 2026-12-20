@@ -8,6 +8,8 @@
   const motion = win.matchMedia('(prefers-reduced-motion: reduce)');
   const S = win.UTGTSnow, random = Math.random, tau = Math.PI * 2;
   const layers = 64, buildTime = 3.8, duration = 9;
+  let compact = win.navigator.deviceMemory <= 4 || win.navigator.hardwareConcurrency <= 4;
+  let storm;
   let width, height, size, ledges, dust, brush, mask, lastPoint, pointer;
   let raf = 0, last = 0, elapsed, deposited, deadline, leaving, resizePending, slowScale;
 
@@ -58,6 +60,15 @@
     context.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
   }
 
+  function fitSurfaces(preserve) {
+    // The moving canvas is cleared on every frame. Use it as scratch space
+    // when reducing resolution, keeping both the snow and any wiped paths.
+    fit(air,flakes,compact ? 320000 : 960000,compact ? .8 : 1);
+    if (preserve) flakes.drawImage(glass,0,0,width,height);
+    fit(glass,snow,compact ? 420000 : 1450000,compact ? 1 : 2);
+    if (preserve) snow.drawImage(air,0,0,width,height);
+  }
+
   // Measure only when opening or rotating. The same corner model as the
   // everyday snow keeps caps attached to the real tabs and lesson cards.
   function banks() {
@@ -85,16 +96,15 @@
   function reset() {
     width = dialog.clientWidth; height = dialog.clientHeight;
     if (!width || !height) return false;
-    fit(glass,snow,1450000,2);
-    fit(air,flakes,960000,1);
+    fitSurfaces(false);
     size = Math.max(1,Math.sqrt(width*height/1100000));
     slowScale = S.scaleGuard();
     dialog.classList.remove('fast-scale','wiping');
     ledges = banks();
     deposited = 0;
     mask = lastPoint = pointer = null;
-    const count = Math.round(Math.min(1800, 260+width*height/530));
-    dust = Array.from({length:count},()=>{
+    storm = S.stormBudget(width,height,compact);
+    dust = Array.from({length:storm.count},()=>{
       const z = random(), near = z>.95;
       return {x:random()*(width+60),y:random()*(height+60),phase:random()*tau,
         speed:(50+210*z*z)*(.8+.4*random()), depth:.6+.65*z, near,
@@ -110,7 +120,7 @@
     const path = new Path2D(), span = b.max-b.min;
     const steps = Math.ceil(span/Math.max(1.7,2*size));
     const relief = Math.min(1,span/(b.peak*7));
-    let fine = 0, mid = 0;
+    let fine = 0, mid = 0, top = 0;
     for(let i=0; i<=steps; i++) {
       const u=i/steps, x=b.min+span*u;
       const grip=b.edge ? S.grip(x-b.x,b.edge) : 1;
@@ -119,21 +129,35 @@
       const crest=.72+relief*(.19*Math.sin(u*7+b.phase)+.075*Math.sin(u*16-b.phase)+
         .025*Math.sin(u*40+b.phase)+mid);
       const y=-(b.peak*crest+fine)*grip;
+      top = Math.max(top,-y);
       if (!i) path.moveTo(x,y); else path.lineTo(x,y);
     }
     const ridge=new Path2D(path);
     path.lineTo(b.max,1.5); path.lineTo(b.min,1.5); path.closePath();
-    const ice=snow.createLinearGradient(0,-b.peak,0,2);
+    // Rasterize the ridge only once. Grow this small transparent strip
+    // with the pile instead of stroking the same detailed path 64 times.
+    const tile=surface(1), scale=glass.width/width, x=b.min-2;
+    const w=span+4, h=Math.ceil(top)+3;
+    tile.width=Math.ceil(w*scale); tile.height=Math.ceil(h*scale);
+    const c=tile.getContext('2d');
+    c.scale(tile.width/w,tile.height/h);
+    c.translate(-x,h-1);
+    const ice=c.createLinearGradient(0,-b.peak,0,2);
     ice.addColorStop(0,'#ffffff');
     ice.addColorStop(.48,'#ecf7ff');
     ice.addColorStop(.88,'#d3e8fa');
     ice.addColorStop(1,b.edge ? '#a2c2e0' : '#c4e0fa');
-    return {path,ridge,ice,y:b.y};
+    c.fillStyle=ice;
+    c.fill(path);
+    c.strokeStyle='#fff';
+    c.lineWidth=1.1*size;
+    c.stroke(ridge);
+    return {tile,x,y:b.y,w,h};
   }
 
   // Build once, in small increments independent of the screen refresh rate.
   // Powder is heaviest along the edges. Never replace the page with a backdrop.
-  function deposit(level) {
+  function deposit(level, next) {
     const t = level/layers;
     const area = width*height/(size*size);
     for (let i=0; i<Math.ceil(area/43500); i++) {
@@ -143,18 +167,13 @@
       snow.globalAlpha=(.07+.22*edge*edge)*(.55+t);
       snow.drawImage(brush.spray,x-1.25*r,y-r,2.5*r,2*r);
     }
+    // On a slow frame or in reduced-motion mode only the final ridge is visible.
+    if (level < next) return;
     snow.globalAlpha=1;
-    snow.strokeStyle='#ffffff';
-    snow.lineWidth=1.1*size;
     for(const b of ledges) {
-      snow.save();
-      snow.translate(0,b.y);
-      snow.scale(1,t);
-      snow.fillStyle=b.ice;
-      snow.fill(b.path);
-      snow.stroke(b.ridge);
-      snow.restore();
+      snow.drawImage(b.tile,b.x,b.y-(b.h-1)*t,b.w,b.h*t);
     }
+    if (level===layers) ledges=null;
   }
 
   function wind(dt) {
@@ -167,7 +186,7 @@
       p.y=(p.y+dt*p.speed*(1+.22*sway))%(height+60);
       if (p.x<0) p.x+=width+60;
       const moving = !p.near && p.speed>120 && gust>.65;
-      const r=p.r*(moving ? 1.65 : 1);
+      const r=p.r*storm.radius*(moving ? 1.65 : 1);
       flakes.globalAlpha=p.alpha;
       flakes.drawImage(p.near ? brush.flake : moving ? brush.streak : brush.packed,p.x-30-r,p.y-30-r,2*r,2*r);
     }
@@ -201,12 +220,20 @@
     const dt=Math.min(.1,delta);
     last=now; elapsed+=dt;
     if (leaving!=null && (motion.matches || elapsed-leaving>=.34)) {dialog.close();return;}
-    if (!motion.matches && slowScale(delta)) dialog.classList.add('fast-scale');
+    if (!motion.matches && slowScale(delta)) {
+      if (!compact) {
+        compact=true;
+        fitSurfaces(true);
+        storm=S.stormBudget(width,height,true);
+        dust.length=storm.count;
+      }
+      dialog.classList.add('fast-scale');
+    }
     if (leaving==null && pointer==null && elapsed>=deadline) clear();
 
     const next=motion.matches ? layers : Math.floor(layers*Math.min(1,Math.max(0,elapsed-.18)/buildTime));
     if (!mask && leaving==null) {
-      while(deposited<next) deposit(++deposited);
+      while(deposited<next) deposit(++deposited,next);
     }
     wind(motion.matches ? 0 : dt);
     if (mask) erase(flakes);
@@ -217,6 +244,7 @@
   function wipe(event) {
     if (event.pointerId!==pointer || leaving!=null) return;
     if (!mask) {
+      ledges=null;
       mask = surface(1);
       mask.width=air.width; mask.height=air.height;
       mask.getContext('2d').setTransform(air.width/width,0,0,air.height/height,0,0);
@@ -260,6 +288,7 @@
     ledges=dust=mask=null;
     glass.width=glass.height=air.width=air.height=1;
   });
+  doc.addEventListener('wintercompact',()=>{compact=true;});
   win.addEventListener('resize',()=>{resizePending=true;request();},{passive:true});
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden) stop(); else request();});
   motion.addEventListener?.('change',()=>{last=0;request();});
