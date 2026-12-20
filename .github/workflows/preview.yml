@@ -23,15 +23,36 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Checkout source site (isolated test branch)
+      - name: Checkout timetable code from the reviewed candidate
         uses: actions/checkout@v4
         with:
           repository: raspisanie-utgt/raspisanie-utgt.github.io
-          ref: e475a0b12d88b3abec0ba34fb428b714a8028fe2 # V3 appearance demo
+          ref: 11b5e63e41272306b06c3be5312c48108bf25351 # timetable PR 107
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            site
-            tests
+            /site/
+            /build_site.py
+            /requirements.txt
+            /scraper.py
+            /tools/utgt_net.py
+            /tools/archive.py
           path: source
+          persist-credentials: false
+
+      - name: Retrieve the original appearance menu and tests only
+        uses: actions/checkout@v4
+        with:
+          repository: raspisanie-utgt/raspisanie-utgt.github.io
+          ref: e475a0b12d88b3abec0ba34fb428b714a8028fe2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /site/index.html
+            /site/appearance.js
+            /site/appearance.css
+            /site/appearance-rules.js
+            /tests/appearance.test.js
+            /tests/snow-collision.test.js
+          path: appearance
           persist-credentials: false
 
       - name: Checkout current timetable data (main)
@@ -53,15 +74,18 @@ jobs:
           python-version: '3.12'
 
       - name: Install build dependencies
-        run: python -m pip install pillow rcssmin rjsmin
+        run: python -m pip install -r source/requirements.txt
 
       - name: Verify collisions and appearance modes before applying demo defaults
         run: |
+          mkdir -p source/tests
+          cp appearance/tests/appearance.test.js appearance/tests/snow-collision.test.js source/tests/
+          cp appearance/site/appearance.js appearance/site/appearance.css appearance/site/appearance-rules.js source/site/
           cp site/snow.js site/appearance-renderer.js source/site/
           node --test source/tests/appearance.test.js source/tests/snow-collision.test.js tests/*.test.js
 
       - name: Prepare isolated preview
-        run: python prepare_preview.py source
+        run: python prepare_preview.py source appearance
 
       - name: Build static site
         run: python source/build_site.py

@@ -1,11 +1,4 @@
 /* Only present on the separate preview site. */
-/* Keep the last row of tiles in the page scroll, even below a tall order. */
-.desk .desk-side {
-  position:static;
-  max-height:none;
-  overflow:visible;
-}
-
 #preview-notice {
   display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
   padding:5px 8px; gap:7px; color:#f4faff; background:#0c213e;
