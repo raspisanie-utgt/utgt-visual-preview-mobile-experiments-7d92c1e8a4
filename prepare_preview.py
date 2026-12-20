@@ -47,9 +47,10 @@ def prepare(root, appearance):
     change(page, '</body>', '<script>\n' + boot + '\n</script>\n</body>')
     change(page, '</head>', '  <link rel="stylesheet" href="appearance.css">\n'
            '  <link rel="stylesheet" href="winter.css">\n</head>')
-    change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Зимние огни · УТЖТ</title>")
-    edges = (HERE / "site" / "pine.html").read_text(encoding="utf-8")
-    change(page, '<header class="top">', '<header class="top">\n' + edges)
+    change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Северное сияние · УТЖТ</title>")
+    demos = (HERE / "site" / "preview-tools.html").read_text(encoding="utf-8")
+    refresh = '<button type="button" id="forceRefreshAppearance"'
+    change(page, refresh, demos + '\n' + refresh)
     change(page, '<meta name="apple-mobile-web-app-title" content="УТЖТ">',
            '<meta name="apple-mobile-web-app-title" content="УТЖТ Тест">')
     manifest = site / "manifest.webmanifest"
@@ -87,7 +88,7 @@ def prepare(root, appearance):
            '''navigator.serviceWorker.controller &&
       navigator.serviceWorker.controller.scriptURL === new URL("sw.js", location.href).href, reloading = false;''')
     code = app.read_text(encoding="utf-8")
-    code = code.replace('document.title = "Расписание УТЖТ · "', 'document.title = "Тест · Зимние огни · "')
+    code = code.replace('document.title = "Расписание УТЖТ · "', 'document.title = "Тест · Северное сияние · "')
     counter = code[code.index("    // Анонимный счётчик устройств"):code.index("    // Проверка интернета для значка")]
     if "fetch(COUNTER" not in counter:
         raise ValueError("Check the demo visit counter")

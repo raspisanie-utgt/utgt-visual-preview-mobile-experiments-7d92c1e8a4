@@ -48,57 +48,68 @@
   .top .clock { grid-row:1; }
 }
 
-/* Decoration stays in the existing top padding, outside the controls. */
-.top, .desk .desk-bar { position:relative; }
-.pine-edges { display:none; }
+/* One static sky above the timetable. The whole effect scrolls away with the heading. */
 @media (forced-colors:none) {
-  .pine-edges:not([hidden]) {
-    display:block; pointer-events:none; user-select:none;
-    position:absolute; top:-20px; inset-inline:min(-16px, 50% - 50vw); height:42px;
-    overflow:hidden; background:radial-gradient(ellipse at 0 0, #57a88516, transparent 48%),
-      radial-gradient(ellipse at 100% 0, #efb34810, transparent 48%);
+  .polar-night .top, .polar-night .desk-bar, .polar-night .desk-bar-in { position:relative; }
+  .polar-night:not(.desk) body::before, .polar-night.desk .desk-bar::before {
+    content:""; position:absolute; inset:0 0 auto; height:158px; pointer-events:none;
+    --sky:#d7e6ff; --base:var(--bg); --star:#fff; --sky-alpha:.68;
+    opacity:var(--sky-alpha);
+    background:
+      linear-gradient(transparent, var(--base) 98%),
+      radial-gradient(1.7px at 5% 7%,var(--star),transparent),
+      radial-gradient(1.1px at 22% 12%,var(--star),transparent),
+      radial-gradient(1.5px at 34% 4%,var(--star),transparent),
+      radial-gradient(1.8px at 43% 46%,var(--star),transparent),
+      radial-gradient(2.1px at 64% 11%,var(--star),transparent),
+      radial-gradient(1.4px at 89% 6%,var(--star),transparent),
+      radial-gradient(1.5px at 92% 52%,var(--star),transparent),
+      radial-gradient(1.2px at 70% 41%,var(--star),transparent),
+      radial-gradient(1.4px at 83% 45%,var(--star),transparent),
+      radial-gradient(ellipse 42% 100% at 98% 5%,#3563a234 12%,transparent 87%),
+      radial-gradient(ellipse 63% 65% at 42% -20%,transparent 38%,#0087b62b 56%,#07b2bf45 64%,#24e0b56e 79%,#5ae9cc73 82%,#2db6c33b 84%,transparent 95%),
+      radial-gradient(ellipse 45% 50% at 79% -35%,transparent 30%,#74ffe95c 63%,#82f6c56a 83%,#2398ff4b 89%,transparent 98%),
+      radial-gradient(ellipse 65% 90% at -2% -51%,transparent 33%,#654de668 64%,#9382fc56 86%,transparent 96%),
+      radial-gradient(ellipse 43% 55% at 96% 35%,#9669da50,transparent),
+      linear-gradient(170deg,var(--sky) 2%,var(--base) 90%);
   }
-  .pine-edges svg { position:absolute; inset:0 auto auto 0; width:min(45%, 162px); height:auto; }
-  .pine-edges svg:last-child { left:auto; right:0; transform:scaleX(-1); width:min(40%, 148px); }
-  .desk .pine-edges { top:0; inset-inline:0; }
-  .desk .pine-edges svg { width:182px; }
-  .desk .pine-edges svg:last-child { width:159px; }
+  .polar-night[data-theme="dark"]:not(.desk) body::before {
+    --sky:#092255; --sky-alpha:1;
+  }
+  @media (prefers-color-scheme:dark) {
+    .polar-night:not([data-theme="light"]):not(.desk) body::before {
+      --sky:#092255; --sky-alpha:1;
+    }
+  }
+  .polar-night:not(.desk) .clock .net-btn:not(.off) { color:var(--text); }
+  .polar-night:not(.desk) .eyebrow { color:var(--text); opacity:.82; }
+  .polar-night.desk .desk-bar { background:#173265; }
+  .polar-night.desk .desk-bar::before {
+    height:100%; --sky:#142563; --base:#173265; --sky-alpha:.78;
+  }
 }
 
+/* Demo controls live in Appearance so the schedule keeps its usual layout. */
 #preview-notice {
-  display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
-  padding:5px 8px; gap:7px; color:#f4faff; background:#0c213e;
-  font:600 13px/1.2 system-ui,sans-serif;
+  display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0;
+  padding-top:14px; border-top:1px solid var(--line);
 }
-#preview-notice strong { display:flex; align-items:center; gap:8px; margin-right:12px; }
-#preview-notice small { color:#bcd3ec; letter-spacing:.09em; font-weight:600; font-size:10px; }
-#preview-notice button, #demoPlay, #clearSnow, .storm-close {
+#preview-notice strong { flex-basis:100%; font-size:14px; }
+#preview-notice button, #demoPlay, #clearSnow, .storm-close, #retryWinter {
   display:inline-flex; align-items:center; justify-content:center; gap:6px; cursor:pointer;
   font:inherit; border-radius:999px; padding:0 12px; min-height:34px;
   color:inherit; border:1px solid #ffffff24; background:#ffffff0b;
 }
+#retryWinter, #preview-notice button {
+  flex:1 0 auto; min-height:40px; font-size:14px; font-weight:600;
+  color:var(--text); border-color:var(--line); background:var(--bg);
+}
+#retryWinter { display:block; margin:8px auto; }
 #preview-notice button svg { width:17px; height:17px; }
-#preview-notice button[hidden] { display:none; }
 #preview-notice button:disabled { opacity:.62; cursor:progress; }
-#preview-notice #tryBlizzard { color:#163561; background:#d7efff; }
-#preview-notice button:hover { background:#294669; }
-#preview-notice #tryBlizzard:hover { background:#fff; }
-#preview-notice button:focus-visible, #whiteout button:focus-visible, #demoPlay:focus-visible {
+#preview-notice button:hover, #retryWinter:hover { border-color:var(--accent); }
+#preview-notice button:focus-visible, #whiteout button:focus-visible, #demoPlay:focus-visible, #retryWinter:focus-visible {
   outline:3px solid #f59d31; outline-offset:2px;
-}
-@media (max-width:510px) {
-  #preview-notice { font-size:12px; gap:5px; padding:4px; }
-  #preview-notice small { font-size:9px; }
-  #preview-notice strong { margin-right:3px; flex-direction:column; gap:1px; }
-  #preview-notice button { padding:0 9px; gap:4px; min-height:38px; }
-}
-@media (max-width:360px) {
-  #preview-notice { font-size:11.5px; }
-  #preview-notice button { padding:0 7px; }
-  #preview-notice #tryBlizzard svg { display:none; }
-}
-@media (max-width:302px) {
-  #preview-notice strong, #preview-notice button svg { display:none; }
 }
 /* The frozen demo predates the narrow-screen schedule layout. */
 .lesson .room { min-width:0; max-width:12ch; white-space:normal; overflow-wrap:anywhere; }

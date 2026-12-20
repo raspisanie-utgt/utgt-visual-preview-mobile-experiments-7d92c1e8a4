@@ -146,6 +146,8 @@
   play.onclick = () => demoRAF ? pause() : resume();
   range.oninput = () => { pause(); showMinute(Number(range.value)); };
   byId('tryLights').onclick = () => {
+    armed = false;
+    settings.close();
     sample.classList.add('lesson','now');
     dialog.showModal();
     add(sampleSVG);
@@ -162,7 +164,11 @@
   // Only an explicit move to 100 and closing the preferences can launch the
   // whiteout. Never trap someone who reloads, switches tabs or has 100 stored.
   const storm = () => win.UTGTWhiteout.open();
-  byId('tryBlizzard').onclick = storm;
+  byId('tryBlizzard').onclick = () => {
+    armed = false;
+    settings.close();
+    storm();
+  };
   form.addEventListener('input',e=>{
     if (e.target === form.elements.intensity) armed = Number(e.target.value) === 100;
   });
@@ -182,7 +188,7 @@
         refresh();
       }
       snowing = visual.effect === 'snow';
-      byId('pineEdges').hidden = !enabled || !snowing;
+      doc.documentElement.classList.toggle('polar-night', enabled && snowing);
       // Changing another effect's slider must not trigger a storm on return.
       if (!snowing) armed = false;
       const showSnowOptions = prefs.mode === 'manual' ? prefs.manual === 'snow' : snowing;
