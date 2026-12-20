@@ -59,6 +59,30 @@ def prepare(root):
         text = re.sub(r"""(['"])utgt-(?!desk['"])""", r"\1utgt-preview-", text)
         path.write_text(text, encoding="utf-8")
     app = site / "app.js"
+    # The pinned demo predates the fix for late desktop.js and network changes.
+    # Let the initial timetable decide which day to open before redrawing it.
+    for event, previous in (("utgt-desk", "state.group || state.teacher"), ("offline", "state.data")):
+        change(app, f'window.addEventListener("{event}", function () {{ if ({previous}) render(); }});',
+               f'window.addEventListener("{event}", function () {{ if (state.initialized && (state.group || state.teacher)) render(); }});')
+    # Share a pending group request between the header, selected day and next column.
+    change(app, '''return getJSON("data/groups/" + groupInfo(name).file).then(function (s) {
+      state.schedules[name] = s;
+      return s;
+    });''', '''var schedules = state.schedules;
+    schedules[name] = getJSON("data/groups/" + groupInfo(name).file).catch(function (err) {
+      delete schedules[name];
+      throw err;
+    });
+    return schedules[name];''')
+    # A practice block covering lessons 3–8 is three pairs on one card.
+    change(app, 'var n = ag.items.length, first = ag.items[0], last = ag.items[n - 1];',
+           '''var slots = {};
+    ag.items.forEach(function (item) {
+      (item.lessons || []).forEach(function (n) { if (n > 0) slots[Math.ceil(n / 2)] = true; });
+    });
+    var n = Object.keys(slots).length, first = ag.items[0], last = ag.items[ag.items.length - 1];''')
+    change(app, 'return n + " " + C.plural(n, "пара", "пары", "пар") + " · " +',
+           'return (n ? n + " " + C.plural(n, "пара", "пары", "пар") + " · " : "") +')
     # A worker for / belongs to production. Installing the preview's own
     # nested registration for the first time is not an update of this page.
     change(app, '!!navigator.serviceWorker.controller, reloading = false;',
