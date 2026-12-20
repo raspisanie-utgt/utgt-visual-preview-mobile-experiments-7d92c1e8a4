@@ -419,14 +419,17 @@
     function paintRain(dt, intensity) {
       // Reuse the capped drawing area for large monitors. Store positions as
       // fractions, so resizing the viewport doesn't restart the shower.
-      const amount = density.area / 1e6 * intensity * (.38 + .62 * intensity);
+      // Keep the gentle range, then build up to a dense squall at 100%.
+      const downpour = Math.max(0, 4 * intensity - 3) ** 2;
+      const amount = density.area / 1e6 * intensity * (.38 + .62 * intensity) * (1 + 1.4 * downpour);
       const wind = prefs.mode === 'weather' ? (visual.wind || 0) * .045 : .08 + intensity * .13;
-      const slope = wind + .042 * Math.sin(clock * .93) + .023 * Math.sin(clock * 2.1);
+      const gust = .042 * Math.sin(clock * .93) + .023 * Math.sin(clock * 2.1);
+      const slope = wind * (1 + .4 * downpour) + gust * (1 + .9 * downpour);
       ctx.strokeStyle = dark ? '#b5dbff' : '#276699';
       for (const band of rain) {
         const drops = band.drops, n = Math.round(band.count * amount);
-        const speed = band.speed * density.size * (.60 + .40 * intensity);
-        const length = speed * (.021 + .014 * intensity);
+        const speed = band.speed * density.size * (.60 + .40 * intensity + .10 * downpour);
+        const length = speed * (.021 + .014 * intensity + .003 * downpour);
         const pad = length * (Math.abs(slope) + .04) * 1.25;
         const w = width + 2 * pad, h = height + 1.25 * length;
         while (drops.length < n) drops.push({
@@ -444,7 +447,7 @@
         // streak follows the same vector as the drop, even in a crosswind.
         for (let head = 0; head < 2; head++) {
           const span = length * (head ? .34 : 1);
-          ctx.globalAlpha = band.alpha * (.68 + .32 * intensity) * (head ? 1 : .62);
+          ctx.globalAlpha = band.alpha * (.68 + .32 * intensity + .10 * downpour) * (head ? 1 : .62);
           ctx.lineWidth = band.width * density.size * (head ? 1.12 : .84);
           ctx.beginPath();
           for (const p of drops) {

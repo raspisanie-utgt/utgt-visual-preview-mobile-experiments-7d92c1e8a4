@@ -182,8 +182,15 @@
         refresh();
       }
       snowing = visual.effect === 'snow';
+      // Changing another effect's slider must not trigger a storm on return.
+      if (!snowing) armed = false;
+      const showSnowOptions = prefs.mode === 'manual' ? prefs.manual === 'snow' : snowing;
+      form.elements.accumulation.closest('label').hidden = !showSnowOptions;
+      form.elements.physics.closest('label').hidden = !showSnowOptions;
       const hint = byId('snowHint');
       hint.hidden = !snowing;
+      // The slider references this text via aria-describedby, even while hidden.
+      if (!snowing) { hint.textContent = ''; return; }
       hint.textContent = reduced ? 'В системе включено ограничение движения. Падающий снег отключён.' :
         prefs.intensity === 100 && armed ? 'Закрой настройки, чтобы увидеть метель. Снег можно смахнуть.' :
         'На 100% расписание на несколько секунд засыплет снегом.';
