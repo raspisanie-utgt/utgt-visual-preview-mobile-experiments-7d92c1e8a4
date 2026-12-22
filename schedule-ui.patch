@@ -1,0 +1,606 @@
+--- a/site/app.js
++++ b/site/app.js
+@@ -8,6 +8,7 @@
+   var A = window.Agenda, C = window.Calendar;
+   var STORE_KEY = "utgt-group", WHO_KEY = "utgt-who", TEACHER_KEY = "utgt-teacher", LANG_KEY = "utgt-lang", YEAR_KEY = "utgt-group-year";
+   var HOME_KEY = "utgt-home-group", HOME_YEAR_KEY = "utgt-home-group-year";
++  var SECOND_KEY = "utgt-second-group";
+   var state = { weekOpen: {}, infoOpen: null, offset: 0, data: null, zamena: {}, group: null, teacher: null, schedules: {}, open: {}, pickWho: "group" };
+   var params = new URLSearchParams(location.search);
+   var roomSurvey = window.UTGTRoomSurvey ? window.UTGTRoomSurvey.mount(window, document) : { select: function () {}, update: function () {} };
+@@ -333,6 +334,7 @@
+     if (state.needsFirstDay && !animate) return;
+     state.needsFirstDay = false;
+     drawMyGroup();
++    if ($("groupCompare").open && !$("compareBody").hasAttribute("aria-busy")) drawComparison(compareDate, true);
+     var now = A.moscowNow(), token = render.token = (render.token || 0) + 1;
+     setClock(now.time);
+     state.animNext = animate ? (animate === "next" || animate === "prev" ? animate : true) : false;
+@@ -517,9 +519,10 @@
+   }
+
+   // Расписание дня с учётом праздников, каникул и практики из учебного графика группы
+-  function build(date, schedule, z) {
++  function build(date, schedule, z, group) {
++    group = group || state.group;
+     // каникулы и практика (только строки замен), конец семестра — в A.groupDay (так же считает бот домашки)
+-    var ag = A.groupDay(date, schedule, state.data.bells, z, C.dayOff(date, state.data.calendar, state.group), state.data.validTo);
++    var ag = A.groupDay(date, schedule, state.data.bells, z, C.dayOff(date, state.data.calendar, group), state.data.validTo);
+     // в распоряжении о замене преподаватель не указан — подставляем того, кто ведёт этот предмет у группы
+     ag.items.forEach(function (it) {
+       if (it.changed && !it.teacher && it.subject !== A.CANCEL && window.Teachers) {
+@@ -527,7 +530,7 @@
+         it.guessed = !!it.teacher;
+       }
+       // «Разговоры о важном» ведёт куратор группы (data/info.json)
+-      var cur = ((state.data.info || {}).curators || {})[state.group];
++      var cur = ((state.data.info || {}).curators || {})[group];
+       if (/Разговоры о важном/i.test(it.subject) && !it.teacher && cur) { it.teacher = cur; it.curator = true; }
+     });
+     // иностранный язык: только своя подгруппа (если язык выбран)
+@@ -1127,7 +1130,7 @@
+     } else {
+       html = "<strong>Замен на этот день пока нет</strong>Обычно их публикуют накануне. Сайт проверяет страницу замен несколько раз в день.";
+     }
+-    // замены перевыложили и у группы что-то поменялось — плашка об этом, «i» красная, пары отмечены
++    // При изменении распоряжения выделяем кнопку «Замены» и исправленные пары.
+     var upd = zamenaUpdate(z, g);
+     if (upd) {
+       cls = "warn";
+@@ -1478,9 +1481,9 @@
+     }).join("") : '<li class="none">По расписанию пар нет</li>';
+   }
+
+-  // Плашка о заменах спрятана за кнопкой «i» в углу рамки с парами: цвет кнопки — есть ли замены
++  // На телефоне подробности открывает кнопка «Замены» над списком.
+   // urgent — данным сейчас нельзя полностью верить (устарели, не прочитаны, неуверенно, перевыложены):
+-  // такая плашка открыта сразу, а не спрятана за «i». Нажатие на «i» — дальше как выберет человек.
++  // Важное предупреждение открываем сразу. Дальше учитываем выбор пользователя.
+   function showBanner(cls, html, urgent) {
+     var banner = $("banner"), btn = $("infoBtn");
+     var open = state.infoOpen === null ? !!urgent : state.infoOpen;
+@@ -1843,14 +1846,17 @@
+   // ---------- выбор группы ----------
+
+   function drawPicker() {
+-    var home = homeGroup();
++    var home = homeGroup(), second = secondGroup(), adding = state.addingFavorite;
+     var byCourse = {};
+     state.data.groups.forEach(function (g) { (byCourse[g.course] = byCourse[g.course] || []).push(g); });
+     $("courses").innerHTML = Object.keys(byCourse).sort().map(function (k, i) {
+       return '<section class="course" style="--i:' + i + '"><h3>' + k + " курс</h3><div class=\"grid\">" +
+         byCourse[k].map(function (g) {
++          var mark = g.group === home ? ", моя группа" : g.group === second ? ", вторая группа" : "";
+           return '<button type="button" data-group="' + esc(g.group) + '" aria-current="' +
+-            (g.group === state.group) + '"' + (g.group === home ? ' aria-label="' + esc(g.group) + ', моя группа"' : '') + '>' + esc(g.group) + (g.group === home ? ' <span aria-hidden="true">★</span>' : '') + "</button>";
++            (g.group === state.group) + '"' + (mark ? ' aria-label="' + esc(g.group + mark) + '"' : '') +
++            (adding && g.group === home ? " disabled" : "") + ">" + esc(g.group) +
++            (mark ? ' <span aria-hidden="true">★</span>' : '') + "</button>";
+         }).join("") + "</div></section>";
+     }).join("");
+     var teachers = state.teacherList || [];
+@@ -1870,7 +1876,13 @@
+     // при переключении «Я студент / Я преподаватель» список мягко появляется
+     ["courses", "teacherList"].forEach(function (id) { $(id).classList.toggle("appear", !!drawPicker.animate); });
+     drawPicker.animate = false;
+-    $("pickerTitle").textContent = who === "group" ? "Выберите группу" : "Выберите себя";
++    $("pickerTitle").textContent = who === "teacher" ? "Выберите себя" : adding ? "Вторая группа" : "Выберите группу";
++    $("favoriteTools").hidden = who !== "group" || !home;
++    $("favoriteHint").hidden = who !== "group" || (!!home && !adding);
++    $("favoriteHint").textContent = adding ? "Выберите группу для быстрого переключения и сравнения." :
++      "Нажмите ☆ рядом с названием группы, чтобы сохранить её на этом устройстве.";
++    $("favoriteNote").textContent = home ? "★ " + home + " · основная" : "";
++    $("editFavorites").textContent = second ? "Сделать " + second + " основной" : adding ? "Отмена" : "+ Вторая группа";
+     $("pickerClose").hidden = !state.group && !state.teacher;
+   }
+
+@@ -1978,6 +1990,7 @@
+
+   function openPicker() {
+     if (!state.data) return;
++    state.addingFavorite = false;
+     state.pickWho = state.teacher ? "teacher" : "group";
+     drawPicker();
+     var d = $("picker");
+@@ -2004,38 +2017,167 @@
+     var name = state.homeGroup !== undefined ? state.homeGroup : store(HOME_KEY);
+     return name && (!state.data || groupInfo(name)) ? name : null;
+   }
+-  function saveHomeGroup(name) {
++  function secondGroup() {
++    var name = state.secondGroup !== undefined ? state.secondGroup : store(SECOND_KEY);
++    return name && name !== homeGroup() && state.data && groupInfo(name) ? name : null;
++  }
++  function saveHomeGroup(name, second) {
+     state.homeGroup = name;
++    state.secondGroup = second && second !== name ? second : null;
+     store(HOME_KEY, name || "");
++    store(SECOND_KEY, state.secondGroup || "");
+     store(HOME_YEAR_KEY, String(studyYearNow()));
+   }
+   function drawMyGroup() {
+-    var home = homeGroup(), mine = !!home && home === state.group && !state.teacher;
++    var home = homeGroup(), second = secondGroup(), current = state.group;
++    var mine = !!current && (home === current || second === current);
+     var star = $("myGroupStar"), back = $("myGroupBack");
+     star.hidden = !state.group || !!state.teacher;
+     star.textContent = mine ? "★" : "☆";
+     star.setAttribute("aria-pressed", String(mine));
+-    var label = mine ? "Моя группа " + home + ": убрать звёздочку" : "Сделать " + (state.group || "группу") + " моей группой";
++    var label = mine ? "Убрать " + current + " из избранного" : "Добавить " + (current || "группу") + " в избранное";
+     star.setAttribute("aria-label", label);
+     star.title = label;
+-    back.hidden = !home || mine;
++    var bar = $("favoriteGroups");
++    bar.hidden = !home || (!second && mine);
++    bar.classList.toggle("paired", !!second);
++    $("secondGroup").hidden = $("compareGroups").hidden = !second;
+     back.setAttribute("aria-label", home ? "Моя группа " + home : "Моя группа");
+-    back.innerHTML = home ? '★ Моя группа <span class="my-group-number">' + esc(home) + '</span>' : "";
++    back.textContent = home ? (second ? home : "★ Моя группа " + home) : "";
++    back.setAttribute("aria-pressed", String(current === home));
++    $("secondGroup").textContent = second || "Вторая группа";
++    $("secondGroup").setAttribute("aria-pressed", String(current === second));
+   }
+   $("myGroupStar").addEventListener("click", function () {
+     if (!state.group || state.teacher) return;
+-    saveHomeGroup(homeGroup() === state.group ? null : state.group);
++    var home = homeGroup(), second = secondGroup();
++    if (home === state.group) saveHomeGroup(second);
++    else if (second === state.group) saveHomeGroup(home);
++    else if (!second) saveHomeGroup(state.group, home);
++    else {
++      $("replaceTitle").textContent = "Добавить " + state.group + " в избранное";
++      $("replaceFirst").textContent = home;
++      $("replaceSecond").textContent = second;
++      $("replaceFavorite").showModal();
++      return;
++    }
+     drawMyGroup();
+     roomSurvey.select(state.group);
+     roomSurvey.update(showingSavedSchedule() ? null : state.schedules[state.group], A.moscowNow().date, state.data);
+   });
++  $("replaceFirst").addEventListener("click", function () {
++    saveHomeGroup(state.group, secondGroup());
++    $("replaceFavorite").close();
++    drawMyGroup();
++  });
++  $("replaceSecond").addEventListener("click", function () {
++    saveHomeGroup(homeGroup(), state.group);
++    $("replaceFavorite").close();
++    drawMyGroup();
++  });
++  $("editFavorites").addEventListener("click", function () {
++    var second = secondGroup();
++    if (second) {
++      saveHomeGroup(second, homeGroup());
++      drawMyGroup();
++    } else state.addingFavorite = !state.addingFavorite;
++    drawPicker();
++  });
+   $("myGroupBack").addEventListener("click", function () {
+     var home = homeGroup();
+-    if (home) setGroup(home);
++    if (home && home !== state.group) setGroup(home);
++  });
++  $("secondGroup").addEventListener("click", function () {
++    var second = secondGroup();
++    if (second && second !== state.group) setGroup(second);
++  });
++
++  // Две группы на один день. Время начала выравнивает колонки даже при отменах и окнах.
++  function compareLesson(it, cancelled) {
++    var title = nice(it.subject) + (it.event && it.event.name ? " · " + it.event.name : "");
++    var status = cancelled ? (it.moved ? "Перенос" : "Отмена") :
++      it.maybeCancel ? "Возможна отмена" : it.manual ? "Исправлено вручную" : it.changed ? "Замена" : "";
++    var room = it.roomUnspecified ? A.roomNotice(it) : String(it.room || "").split(" / ").map(roomLabel).join(" / ");
++    var current = !cancelled && it.state === "now";
++    return '<div class="compare-lesson ' + subjColor(it.subject) + (current ? ' current' : '') + (cancelled ? ' cancelled-item' : '') + '">' +
++      '<time>' + (current ? 'Сейчас · ' : '') + esc(it.startText) + '–' + esc(it.endText) + '</time>' +
++      (status ? '<em>' + status + '</em>' : '') + '<strong>' + esc(title) + '</strong>' +
++      (!cancelled && it.teacher ? '<small>' + esc(shortTeacher(it.teacher)) + '</small>' : '') +
++      (!cancelled && room ? '<span>' + esc(room) + '</span>' : '') + '</div>';
++  }
++  function compareHTML(groups, schedules, date, order) {
++    var rows = {}, notes = [], now = A.moscowNow();
++    var headers = groups.map(function (name, col) {
++      if (!schedules[col]) return "Расписание не загрузилось";
++      var z = zamenaForGroup(order, name);
++      var ag = build(date, schedules[col], z, name);
++      if (date === now.date) A.markNow(ag, now.minutes);
++      var doubtful = z && !z.load_failed && !z.po_raspisaniyu && (!z.ocr_ok || z.ocr_uncertain || z.retained_previous || z.manual_outdated);
++      if (doubtful || (ag.manual_conflicts && ag.manual_conflicts.length)) notes.push(name);
++      function put(it, cancelled) {
++        var key = it.startText;
++        if (!rows[key]) rows[key] = ["", ""];
++        rows[key][col] += compareLesson(it, cancelled);
++      }
++      ag.items.forEach(function (it) { put(it, false); });
++      ag.cancelled.forEach(function (it) { put(it, true); });
++      if (ag.expired) return "Новое расписание ещё не опубликовано";
++      if (!ag.items.length) return ag.off ? ag.off.reason : ag.weekday === 7 ? "Выходной" : "Занятий нет";
++      return pairsMeta(ag, date, now);
++    });
++    var warning = order && order.load_failed ? "Замены не загрузились. Показаны обычные пары." :
++      notes.length ? "Сверьте замены с распоряжением для " + notes.join(" и ") + "." :
++      staleHTML() || state.savedHit || !navigator.onLine ? "Данные могут быть устаревшими." : "";
++    if (!schedules[0] || !schedules[1]) warning = "Часть данных недоступна. " + warning;
++    return (warning ? '<p class="compare-warning" role="status">' + esc(warning) + '</p>' : '') +
++      '<div class="compare-meta"><span>' + esc(headers[0]) + '</span><span>' + esc(headers[1]) + '</span></div>' +
++      Object.keys(rows).sort().map(function (start) {
++        return '<div class="compare-row">' + rows[start].map(function (html, i) {
++          return '<div role="group" aria-label="' + esc(groups[i]) + '">' + (html || '<span aria-hidden="true">—</span>') + '</div>';
++        }).join("") + '</div>';
++      }).join("");
++  }
++  var compareDate, compareToken = 0;
++  function drawComparison(date, refresh) {
++    var dialog = $("groupCompare"), body = $("compareBody"), token = ++compareToken;
++    var groups = [homeGroup(), secondGroup()];
++    if (!groups[0] || !groups[1]) { dialog.close(); return; }
++    compareDate = date;
++    $("compareDate").textContent = A.humanDate(date);
++    $("compareFirst").textContent = groups[0];
++    $("compareSecond").textContent = groups[1];
++    if (!refresh) body.textContent = "Загружаем расписание…";
++    body.setAttribute("aria-busy", "true");
++    var schedules = groups.map(function (g) { return scheduleFor(g).catch(function () { return null; }); });
++    Promise.all([Promise.all(schedules), zamenaFor(date)]).then(function (r) {
++      if (token !== compareToken || !dialog.open) return;
++      body.innerHTML = compareHTML(groups, r[0], date, r[1]);
++      if (!refresh) body.scrollTop = 0;
++      body.removeAttribute("aria-busy");
++    }).catch(function () {
++      if (token !== compareToken) return;
++      body.textContent = "Не удалось показать расписания. Попробуйте ещё раз.";
++      body.removeAttribute("aria-busy");
++    });
++  }
++  $("compareGroups").addEventListener("click", function () {
++    $("groupCompare").showModal();
++    drawComparison(A.addDays(params.get("date") || A.moscowNow().date, state.offset === "week" ? 0 : state.offset));
++  });
++  $("comparePrev").addEventListener("click", function () { drawComparison(A.addDays(compareDate, -1)); });
++  $("compareNext").addEventListener("click", function () { drawComparison(A.addDays(compareDate, 1)); });
++  $("groupCompare").addEventListener("keydown", function (e) {
++    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
++    e.preventDefault();
++    drawComparison(A.addDays(compareDate, e.key === "ArrowLeft" ? -1 : 1));
+   });
+   $("courses").addEventListener("click", function (e) {
+     var b = e.target.closest("button[data-group]");
+-    if (!b) return;
++    if (!b || b.disabled) return;
++    if (state.addingFavorite) {
++      saveHomeGroup(homeGroup(), b.dataset.group);
++      state.addingFavorite = false;
++    }
+     setGroup(b.dataset.group);
+     $("picker").close();
+   });
+@@ -2049,6 +2191,7 @@
+   document.querySelectorAll("#whoSeg button").forEach(function (b) {
+     b.addEventListener("click", function () {
+       if (state.pickWho === b.dataset.who) return;
++      state.addingFavorite = false;
+       state.pickWho = b.dataset.who;
+       drawPicker.animate = true;
+       drawPicker();
+@@ -2338,11 +2481,17 @@
+       store(HOME_KEY, store(STORE_KEY) || "");
+       store(HOME_YEAR_KEY, String(Math.max(was, y)));
+     }
+-    var home = store(HOME_KEY), homeYear = +store(HOME_YEAR_KEY) || y;
+-    if (home && homeYear < y) {
+-      store(HOME_KEY, A.promote(home, y - homeYear) || "");
+-    }
+-    if (home) store(HOME_YEAR_KEY, String(Math.max(homeYear, y)));
++    var home = store(HOME_KEY), second = store(SECOND_KEY), homeYear = +store(HOME_YEAR_KEY) || y;
++    if (home || second) {
++      var selected = [home, second].map(function (name) {
++        return homeYear < y ? A.promote(name, y - homeYear) : name;
++      }).filter(function (name, i, all) {
++        return name && all.indexOf(name) === i && (!state.data || groupInfo(name));
++      });
++      store(HOME_KEY, selected[0] || "");
++      store(SECOND_KEY, selected[1] || "");
++      store(HOME_YEAR_KEY, String(Math.max(homeYear, y)));
++    }
+   }
+   promoteStored();
+
+--- a/site/desktop.css
++++ b/site/desktop.css
+@@ -25,6 +25,15 @@
+ .desk .desk-bar .chips { flex-wrap: wrap; max-width: 310px; }
+ .desk .desk-bar .group-chip { background: rgba(255, 255, 255, .18); color: #fff; border-color: transparent; font-size: 20px; }
+ .desk .desk-bar .my-group-back { font-size: 14px; }
++.desk .desk-bar .top:has(.favorite-groups:not([hidden])) .chips { grid-row: 1; justify-content: center; }
++.desk .desk-bar .favorite-groups { grid-column: 3; grid-row: 2; justify-self: stretch; margin: 0; }
++.desk .desk-bar .favorite-groups:not(.paired) { justify-self: center; }
++.desk .desk-bar .favorite-groups.paired { background: rgb(255 255 255 / .13); border-color: rgb(255 255 255 / .22); }
++.desk .desk-bar .favorite-groups.paired button { min-height: 34px; padding: 4px; font-size: 15px; color: white; background: transparent; }
++.desk .desk-bar .favorite-groups.paired button:hover { background: rgb(255 255 255 / .14); }
++.desk .desk-bar .favorite-groups.paired button[aria-pressed="true"] { color: var(--bar1); background: white; }
++.desk .desk-bar #compareGroups span { display: none; }
++.desk .desk-bar .favorite-groups button:focus-visible { outline-color: white; }
+ .desk .desk-bar .theme-btn { background: rgba(255, 255, 255, .12); color: #fff; border-color: transparent; }
+ .desk .desk-bar .group-chip:hover, .desk .desk-bar .theme-btn:hover { background: rgba(255, 255, 255, .28); }
+ /* полоса дней — справа сверху, «до каникул» с полоской — под ней */
+@@ -100,8 +109,7 @@
+
+ /* на компьютере места много: плашка о заменах сразу открыта (кнопка «i» не нужна) */
+ .desk #banner { display: block !important; }
+-.desk .listbox > .info-btn { display: none; }
+-.desk .listbox { margin-top: 0; }
++.desk .day-options .info-btn { display: none; }
+
+ /* ---------- плитки разделов справа (вместо раскрывающихся «Где преподаватель» и «Полезное») ---------- */
+ .desk #tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+--- a/site/groups.css
++++ b/site/groups.css
+@@ -8,9 +8,95 @@
+ .group-chip .chev { font-size: 12px; }
+ .my-group-star { min-width: 44px; min-height: 44px; justify-content: center; padding: 4px 8px; }
+ .my-group-back { display: block; font-size: 14px; min-height: 44px; max-width: 100%; }
+-.my-group-number { white-space: nowrap; }
+-.my-group-star[hidden], .my-group-back[hidden] { display: none; }
++.my-group-star[hidden] { display: none; }
+ .group-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
++
++.favorite-groups { grid-column: 1 / -1; grid-row: 3; min-width: 0; margin: 6px 0 3px; }
++html:not(.desk) .top:has(.favorite-groups:not([hidden])) .clock { grid-row: 1 / 3; }
++.favorite-groups .my-group-back { margin: 0; }
++.favorite-groups.paired {
++  display: grid; grid-template-columns: 1fr 1fr 1.45fr; padding: 3px; gap: 3px;
++  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
++}
++.favorite-groups.paired button, .favorite-tools button, .favorite-dialog button {
++  color: var(--accent); border: 0; background: none; border-radius: 10px;
++  padding: 6px 8px; min-height: 40px; font: inherit; font-size: 15px; font-weight: 650;
++  cursor: pointer; min-width: 0; overflow-wrap: anywhere;
++}
++.favorite-groups.paired button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
++.favorite-groups.paired button:hover:not([aria-pressed="true"]), .favorite-dialog button:hover { background: var(--accent-soft); }
++.favorite-groups #compareGroups { white-space: nowrap; }
++#compareGroups svg { vertical-align: -.16em; margin-right: 6px; }
++.favorite-groups button:focus-visible, .favorite-dialog button:focus-visible, .favorite-tools button:focus-visible {
++  outline: 2px solid var(--accent); outline-offset: 1px;
++}
++.favorite-tools {
++  display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap;
++  font-size: 14px; margin: 0 0 12px; color: var(--muted);
++}
++.favorite-tools button { background: var(--accent-soft); font-size: 14px; padding: 6px 12px; }
++.course button:disabled { opacity: .48; cursor: default; }
++.favorite-dialog {
++  width: min(660px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: 20px;
++  background: var(--card); color: var(--text); box-sizing: border-box; padding: 16px;
++  max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px);
++}
++.favorite-dialog::backdrop { background: rgb(0 0 0 / .55); }
++.favorite-dialog h2 { font-size: 20px; margin: 0; }
++#replaceFavorite { width: min(390px, calc(100vw - 24px)); }
++#replaceFavorite p { margin: 12px 0; }
++.replace-options, .compare-names, .compare-row, .compare-meta {
++  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
++}
++.replace-options button, .compare-nav button { background: var(--accent-soft); }
++.favorite-cancel { width: 100%; margin-top: 8px; }
++#groupCompare[open] {
++  display: flex; flex-direction: column;
++  max-height: min(810px, calc(100vh - 28px));
++  max-height: min(810px, calc(100dvh - 28px));
++  margin-block: max(14px, (100vh - 810px) / 2) auto;
++  margin-block: max(14px, (100dvh - 810px) / 2) auto;
++}
++.compare-head, .compare-nav, .compare-names { flex: none; }
++.compare-head, .compare-nav { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
++.compare-head button, .compare-nav button { width: 40px; flex: none; line-height: 1; }
++.compare-head button { font-size: 19px; color: var(--muted); }
++.compare-nav { margin: 8px 0 12px; text-align: center; }
++.compare-nav button { font-size: 25px; padding: 0 0 3px; }
++#compareDate::first-letter { text-transform: uppercase; }
++.compare-names { text-align: center; font-size: 18px; padding-bottom: 6px; }
++#compareBody { overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; min-height: 0; }
++.compare-meta { font-size: 14px; color: var(--muted); text-align: center; }
++.compare-warning { color: var(--warn); background: var(--warn-soft); padding: 10px; border-radius: 10px; font-size: 14px; margin: 0 0 8px; }
++.compare-row { margin-top: 10px; }
++.compare-row > div { display: flex; flex-direction: column; background: var(--bg); border-radius: 10px; }
++.compare-row > div > span { color: var(--muted); text-align: center; margin: auto; }
++.compare-lesson { flex: 1; padding: 10px; border-left: 3px solid var(--c, var(--accent)); border-radius: 9px; font-size: 15px; hyphens: auto; }
++.compare-lesson + .compare-lesson { border-top: 1px solid var(--line); }
++.compare-lesson > * { display: block; }
++.compare-lesson time { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
++.compare-lesson.current { background: var(--accent-soft); }
++.compare-lesson.current time { color: var(--accent); font-weight: 700; }
++.compare-lesson strong { margin-top: 2px; }
++.compare-lesson small { color: var(--muted); font-size: 13px; }
++.compare-lesson em { color: var(--warn); font-size: 13px; font-weight: 650; font-style: normal; }
++.compare-lesson span { color: var(--text); font-weight: 600; font-size: 14px; margin-top: 4px; }
++.compare-lesson.cancelled-item { border-color: var(--line); }
++.compare-lesson.cancelled-item strong { color: var(--muted); text-decoration: line-through; }
++@media (max-width: 380px) {
++  #compareGroups span { display: none; }
++  .favorite-groups.paired { grid-template-columns: repeat(3,minmax(0,1fr)); }
++  .favorite-groups.paired button { padding: 4px; font-size: 14px; }
++  .favorite-dialog { padding: 10px; }
++  .compare-lesson { padding: 7px; font-size: 14px; }
++  .compare-row, .compare-meta, .compare-names { gap: 6px; }
++  .compare-meta, .compare-lesson time { font-size: 12px; }
++  #compareDate { font-size: 14px; }
++}
++@media (max-height: 400px) {
++  #groupCompare[open] { display: block; }
++  #compareBody { overflow: visible; }
++}
+
+ .unverified { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
+
+@@ -161,14 +247,42 @@
+ .base li.gone .tag { font-size: 11px; padding: 0 6px; text-decoration: none; }
+ .base li.none { display: block; color: var(--muted); }
+
+-/* кнопка «i» в правом верхнем углу рамки с парами (на её линии): плашка о заменах по нажатию.
+-   Цветная (жёлтая) — только если есть замены для группы или их надо сверить; иначе обычная */
++/* На телефоне обе кнопки стоят над расписанием. Список раскрывается на всю ширину. */
+ .listbox { position: relative; }
+-/* сразу под вкладками (они прилипают к верху и с фоном) — отступ, чтобы «i» не пряталась под ними */
+-.listbox { margin-top: 12px; }
+-.base:not([hidden]) ~ .listbox, .banner:not([hidden]) ~ .listbox { margin-top: 0; }
+-.listbox > .info-btn { position: absolute; top: -11px; right: 14px; margin: 0; z-index: 1; }
+-.listbox > .info-btn.warn { background: linear-gradient(var(--warn-soft), var(--warn-soft)) var(--card); }
++.base-short { display: none; }
++html:not(.desk) .day-options {
++  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; align-items: start;
++}
++html:not(.desk) .day-options .base {
++  grid-area: 1 / 1 / 2 / -1; margin: 0 0 14px; background: none; border: 0; padding: 0;
++}
++html:not(.desk) .base summary, .day-options .info-btn {
++  display: flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer;
++  min-height: 44px; padding: 6px; border: 1px solid var(--line); border-radius: 12px;
++  background: var(--card); color: var(--text); box-sizing: border-box;
++  font: inherit; font-size: 15px; font-weight: 600; -webkit-tap-highlight-color: transparent;
++}
++html:not(.desk) .base summary { width: calc(50% - 4px); list-style: none; }
++html:not(.desk) .base summary::-webkit-details-marker { display: none; }
++html:not(.desk) .base-short { display: inline; }
++html:not(.desk) #baseTitle, .base:not([hidden]) + .info-btn .info-day { display: none; }
++html:not(.desk) .base ul { margin-top: 8px; }
++.day-options .info-btn { grid-area: 1 / 2 / 2 / 3; margin: 0 0 14px; color: var(--accent); }
++.base[hidden] + .info-btn { grid-column: 1 / -1; }
++.day-options .info-btn[hidden] { display: none; }
++.day-options .info-btn.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
++.day-options .info-btn.upd { border-color: var(--bad); color: var(--bad); background: color-mix(in srgb, var(--bad) 16%, var(--card)); }
++html:not(.desk) .base summary::after, .info-btn::after {
++  content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0;
++  transform: translateY(-2px) rotate(45deg);
++}
++html:not(.desk) .base[open] summary::after, .info-btn[aria-expanded="true"]::after {
++  transform: translateY(2px) rotate(225deg);
++}
++@media (max-width: 330px) {
++  html:not(.desk) .base summary, .day-options .info-btn { gap: 5px; font-size: 13px; padding: 5px 2px; }
++  .base:not([hidden]) + .info-btn svg { display: none; }
++}
+
+ /* значок интернета у часов и пояснение по нажатию */
+ /* значок интернета — слева от времени */
+@@ -214,16 +328,6 @@
+ .pop-tip { position: absolute; right: auto; top: 0; left: 0; margin-top: 0; }
+ @keyframes tip-out { to { opacity: 0; transform: translateY(-4px); } }
+
+-/* (старое место кнопки «i» — у даты) */
+-.info-btn {
+-  display: inline-block; width: 24px; height: 24px; margin-left: 6px; vertical-align: 1px; padding: 0; border-radius: 50%; border: 1.5px solid var(--line);
+-  background: var(--card); color: var(--muted); font: 700 14px/1 Georgia, "Times New Roman", serif; font-style: italic;
+-  cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .22s var(--ease), background-color .3s var(--ease-io);
+-}
+-.info-btn:active { transform: scale(.9); }
+-.info-btn.warn { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+-.info-btn[aria-expanded="true"] { box-shadow: 0 0 0 3px var(--accent-soft); }
+-.info-btn[hidden] { display: none; }
+ #banner:not([hidden]) { animation: rise .55s var(--ease) both; }
+
+ /* таблица из распоряжения о замене — обрезана по рамке и растянута на всю ширину */
+@@ -374,8 +478,7 @@
+ }
+ @keyframes dot-in { from { transform: scale(0); } }
+
+-/* замены перевыложили: «i» красная, исправленные пары отмечены */
+-.info-btn.upd, .listbox > .info-btn.upd { border-color: var(--bad); color: var(--bad); background: color-mix(in srgb, var(--bad) 16%, var(--card)); }
++/* Если распоряжение перевыложили, отмечаем исправленные пары. */
+ .tag.upd { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+ .lesson.upd { border-color: var(--accent); }
+ .was-upd { color: var(--muted); font-size: 13px; margin-top: 2px; }
+--- a/site/index.html
++++ b/site/index.html
+@@ -63,7 +63,15 @@
+           <button type="button" id="groupBtn" class="group-chip" aria-haspopup="dialog">
+           <span id="groupName">Группа</span><span class="chev" aria-hidden="true">▾</span>
+         </button><button type="button" id="myGroupStar" class="group-chip my-group-star" aria-label="Сделать моей группой" aria-pressed="false" hidden>☆</button><button type="button" id="themeBtn" class="theme-btn" aria-label="Тема оформления"><span class="ico" aria-hidden="true"></span><span class="lbl"></span></button>
+-          <button type="button" id="myGroupBack" class="group-chip my-group-back" aria-label="Моя группа" hidden></button>
++        </div>
++        <div class="favorite-groups" id="favoriteGroups" role="group" aria-label="Избранные группы" hidden>
++          <button type="button" id="myGroupBack" class="group-chip my-group-back"></button>
++          <button type="button" id="secondGroup" hidden>Вторая группа</button>
++          <button type="button" id="compareGroups" aria-label="Обе группы рядом" aria-haspopup="dialog" hidden>
++            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
++              <rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M8 2v12M2 6h12"/>
++            </svg>Обе<span> группы</span>
++          </button>
+         </div>
+         <p class="eyebrow">УТЖТ <span id="week"></span></p>
+         <p class="specialty" id="specialty"></p>
+@@ -89,16 +97,21 @@
+     <div id="dayView">
+     <!-- подписи столбцов «Сегодня · 3 пары · до 14:20» — только на компьютере (desktop.css) -->
+     <h2 class="col-head" id="dayHead"><span id="dayHeadT"></span><small id="dayHeadM"></small></h2>
+-    <details id="base" class="base" hidden>
+-      <summary id="baseTitle"></summary>
+-      <ul id="baseList"></ul>
+-    </details>
++    <div class="day-options">
++      <details id="base" class="base" hidden>
++        <summary><span id="baseTitle"></span><span class="base-short">Без замен</span></summary>
++        <ul id="baseList"></ul>
++      </details>
++      <button type="button" class="info-btn" id="infoBtn" aria-controls="banner" aria-expanded="false" hidden>
++        <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
++          <circle cx="10" cy="10" r="8.2"/><path d="M10 9v5M10 6v.2" stroke-linecap="round"/>
++        </svg><span>Замены<span class="info-day"> на день</span></span>
++      </button>
++    </div>
+     <section id="banner" class="banner" hidden></section>
+     <!-- до первой пары и на перемене: какая пара следующая и через сколько (только телефон) -->
+     <div id="nextUp" class="next-up" hidden></div>
+     <div class="listbox">
+-      <button type="button" id="infoBtn" class="info-btn" aria-controls="banner" aria-expanded="false"
+-        aria-label="Замены на этот день" hidden>i</button>
+       <section id="list" class="list" aria-label="Уроки" aria-busy="true">
+         <!-- пока грузится расписание — серые заготовки карточек -->
+         <div class="skel"></div><div class="skel"></div><div class="skel"></div>
+@@ -246,11 +259,41 @@
+         <button type="button" role="tab" data-who="group">Я студент</button>
+         <button type="button" role="tab" data-who="teacher">Я преподаватель</button>
+       </div>
+-      <p class="picker-hint">Откройте группу и нажмите ☆ рядом с её названием, чтобы сделать её своей. Выбор сохранится на этом устройстве.</p>
++      <div id="favoriteTools" class="favorite-tools" hidden>
++        <span id="favoriteNote"></span>
++        <button type="button" id="editFavorites">+ Вторая группа</button>
++      </div>
++      <p class="picker-hint" id="favoriteHint">Нажмите ☆ рядом с названием группы, чтобы сохранить её на этом устройстве.</p>
+       <div id="courses"></div>
+       <div id="teacherList" class="tlist" hidden></div>
+     </form>
+   </dialog>
+
++  <dialog id="replaceFavorite" class="favorite-dialog" aria-labelledby="replaceTitle">
++    <form method="dialog">
++      <h2 id="replaceTitle"></h2>
++      <p>Обе группы уже выбраны. Какую заменить?</p>
++      <div class="replace-options">
++        <button type="button" id="replaceFirst">Основную группу</button>
++        <button type="button" id="replaceSecond">Вторую группу</button>
++      </div>
++      <button class="favorite-cancel" autofocus>Отмена</button>
++    </form>
++  </dialog>
++
++  <dialog id="groupCompare" class="favorite-dialog" aria-labelledby="compareTitle">
++    <form method="dialog" class="compare-head">
++      <h2 id="compareTitle">Обе группы</h2>
++      <button class="close" aria-label="Закрыть" autofocus>✕</button>
++    </form>
++    <div class="compare-nav">
++      <button type="button" id="comparePrev" aria-label="Предыдущий день">‹</button>
++      <strong id="compareDate" aria-live="polite"></strong>
++      <button type="button" id="compareNext" aria-label="Следующий день">›</button>
++    </div>
++    <div class="compare-names"><strong id="compareFirst"></strong><strong id="compareSecond"></strong></div>
++    <div id="compareBody" role="region" aria-label="Расписание двух групп" tabindex="0"></div>
++  </dialog>
++
+ </body>
+ </html>

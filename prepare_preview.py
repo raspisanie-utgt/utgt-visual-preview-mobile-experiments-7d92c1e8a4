@@ -1,6 +1,7 @@
 """Apply the snow preview only to a disposable site checkout. Never edit the schedule repository."""
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +20,8 @@ def prepare(root, appearance):
     if not (site / "appearance-rules.js").is_file() or site.resolve() in (
             (HERE / "site").resolve(), (appearance / "site").resolve()):
         raise ValueError("Expected the isolated appearance demo checkout")
+    # Apply the two-group picker and substitution controls to this pinned preview only.
+    subprocess.run(["git", "apply", str(HERE / "schedule-ui.patch")], cwd=root, check=True)
     for filename in ("snow.js", "appearance-renderer.js", "winter.js", "whiteout.js", "winter.css"):
         shutil.copyfile(HERE / "site" / filename, site / filename)
     rules = site / "appearance-rules.js"
@@ -36,8 +39,8 @@ def prepare(root, appearance):
         '<svg viewBox="0 0 24 24" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3"/><path transform="rotate(60 12 12)" d="M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3"/><path transform="rotate(120 12 12)" d="M12 2v20M9 4l3 3 3-3M9 20l3-3 3 3"/></g></svg></button>')
     start = legacy.index('<dialog id="appearanceDialog"')
     dialog = legacy[start:legacy.index("</dialog>", start) + len("</dialog>")]
-    back = '<button type="button" id="myGroupBack"'
-    change(page, back, button + '\n          ' + back)
+    controls_end = '        </div>\n        <div class="favorite-groups"'
+    change(page, controls_end, '          ' + button + '\n' + controls_end)
     change(page, "</body>", dialog + "\n</body>")
     # Keep a versioned src in the HTML for build_site and the offline cache.
     # An inert template keeps the browser from preloading it ahead of lessons.
@@ -47,7 +50,7 @@ def prepare(root, appearance):
     change(page, '</body>', '<script>\n' + boot + '\n</script>\n</body>')
     change(page, '</head>', '  <link rel="stylesheet" href="appearance.css">\n'
            '  <link rel="stylesheet" href="winter.css">\n</head>')
-    change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Северное сияние · УТЖТ</title>")
+    change(page, "<title>УТЖТ — расписание групп</title>", "<title>Тест · Мои группы · УТЖТ</title>")
     demos = (HERE / "site" / "preview-tools.html").read_text(encoding="utf-8")
     refresh = '<button type="button" id="forceRefreshAppearance"'
     change(page, refresh, demos + '\n' + refresh)
@@ -88,7 +91,7 @@ def prepare(root, appearance):
            '''navigator.serviceWorker.controller &&
       navigator.serviceWorker.controller.scriptURL === new URL("sw.js", location.href).href, reloading = false;''')
     code = app.read_text(encoding="utf-8")
-    code = code.replace('document.title = "Расписание УТЖТ · "', 'document.title = "Тест · Северное сияние · "')
+    code = code.replace('document.title = "Расписание УТЖТ · "', 'document.title = "Тест · Мои группы · "')
     counter = code[code.index("    // Анонимный счётчик устройств"):code.index("    // Проверка интернета для значка")]
     if "fetch(COUNTER" not in counter:
         raise ValueError("Check the demo visit counter")
