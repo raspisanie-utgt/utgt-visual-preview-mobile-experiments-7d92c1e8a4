@@ -41,7 +41,7 @@
     var s = api.state, esc = api.esc, store = api.store, short = api.short, nice = api.nice;
     var PIN = "utgt-pinned-teacher", WATCH = "utgt-teacher-watch", CURATOR = "utgt-curator-";
     var bar = $("teacherBar"), dialog = $("teacherDialog"), controls = $("teacherControls"), panel = $("teacherPanel");
-    var shown = [], lastTeacher = "", current = "", date = "", mode = "", ticket = 0, message = "";
+    var shown = [], lastTeacher = "", returnWeek = "", current = "", date = "", mode = "", ticket = 0, message = "";
     var pinName = store(PIN) || "", checkToken = 0, checkedData = null, checkedKey = "", checkedDate = "";
     var selection = { pair: "", building: "", group: "" };
     function readWatch() {
@@ -56,9 +56,10 @@
     function stale() { return !!(offline() || api.stale() || s.indexFailed); }
     function caution(d) {
       if (d.expired) return "Дата вне текущего семестра.";
-      if (d.z && d.z.load_failed) return "Замены не загрузились. Данные могут быть неполными.";
-      if (d.conflicts || T.uncertainOrder(d.z)) return "Сверьте занятия с распоряжением. Часть данных требует проверки.";
-      if (offline()) return "Сохранённая копия. Данные могут быть устаревшими.";
+      var saved = offline() ? "Сохранённая копия. " : "";
+      if (d.z && d.z.load_failed) return saved + "Замены не загрузились. Данные могут быть неполными.";
+      if (d.conflicts || T.uncertainOrder(d.z)) return saved + "Сверьте занятия с распоряжением. Часть данных требует проверки.";
+      if (saved) return saved + "Данные могут быть устаревшими.";
       if (api.stale()) return "Данные давно не обновлялись. Сверьте замены с техникумом.";
       return "";
     }
@@ -525,6 +526,7 @@
         if (dialog.open) dialog.close();
         lastTeacher = s.teacher;
         var day = new URL(target.href).searchParams.get("date");
+        returnWeek = target.closest(".wday") ? day : "";
         if (s.offset === "week" || day !== A.addDays(api.params.get("date") || A.moscowNow().date, s.offset)) {
           api.params.set("date", day); s.offset = 0;
         }
@@ -532,7 +534,11 @@
       }
       var a = target.dataset.tt;
       if (a === "back") {
-        api.setTeacher(pinName && s.teacher !== pinName ? pinName : lastTeacher);
+        var targetTeacher = pinName && s.teacher !== pinName ? pinName : lastTeacher;
+        if (returnWeek && targetTeacher === lastTeacher && api.params.get("date") === returnWeek && s.offset === 0)
+          s.offset = "week";
+        returnWeek = "";
+        api.setTeacher(targetTeacher);
         window.scrollTo(0, 0); return;
       }
       if (a === "share") { dialog.close(); $("shareBtn").click(); return; }

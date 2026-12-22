@@ -33,8 +33,13 @@
   outline: 3px solid currentColor; outline-offset: 2px;
 }
 .tt-group { display: inline-block; font-weight: 700; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.tt-teacher .wday:has(h3[role="button"]) { cursor: pointer; }
+.tt-teacher .wday h3[role="button"] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; cursor: pointer; }
+.tt-teacher .wday h3[role="button"] .cnt { margin-left: auto; white-space: nowrap; }
+.tt-teacher .wday h3[role="button"]::after { content: "▾"; color: var(--muted); font-size: 13px; }
+.tt-teacher .wday .tt-group { padding: 3px 1px; margin-block: -3px; }
 .tlesson .tt-group { padding: 4px 2px; margin: -3px 0; }
-#nextUp .tt-group { color: inherit; }
+#nextUp .tt-group { color: inherit; padding-block: 4px; margin-block: -4px; }
 #nextUp > strong { display: block; font-size: 14px; margin-top: 6px; }
 #nextUp .rm { max-width: 100%; overflow-wrap: anywhere; }
 .tt-guess { display: inline-block; max-width: 100%; background: var(--warn-soft); color: var(--warn);
