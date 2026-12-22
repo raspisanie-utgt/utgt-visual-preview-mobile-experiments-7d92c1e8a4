@@ -22,7 +22,9 @@ def prepare(root, appearance):
         raise ValueError("Expected the isolated appearance demo checkout")
     # Apply the two-group picker and substitution controls to this pinned preview only.
     subprocess.run(["git", "apply", str(HERE / "schedule-ui.patch")], cwd=root, check=True)
-    for filename in ("snow.js", "appearance-renderer.js", "winter.js", "whiteout.js", "winter.css"):
+    subprocess.run(["git", "apply", str(HERE / "teacher-ui.patch")], cwd=root, check=True)
+    for filename in ("snow.js", "appearance-renderer.js", "winter.js", "whiteout.js", "winter.css",
+                     "teacher-tools.js", "teacher-view.js", "teacher-tools.css"):
         shutil.copyfile(HERE / "site" / filename, site / filename)
     rules = site / "appearance-rules.js"
     change(rules, "mode: 'off', manual: 'snow', intensity: 45",
@@ -80,7 +82,7 @@ def prepare(root, appearance):
 """)
     # The demo is a subpath of the same origin. Leave the real group's preferences,
     # daily visit count, service worker registration and offline caches alone.
-    for path in (site / "app.js", page, site / "room-survey.js"):
+    for path in (site / "app.js", page, site / "room-survey.js", site / "teacher-view.js"):
         text = path.read_text(encoding="utf-8")
         text = re.sub(r"""(['"])utgt-(?!desk['"])""", r"\1utgt-preview-", text)
         path.write_text(text, encoding="utf-8")

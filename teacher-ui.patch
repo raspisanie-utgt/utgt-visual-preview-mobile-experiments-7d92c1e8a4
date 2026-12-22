@@ -1,0 +1,362 @@
+--- a/site/index.html
++++ b/site/index.html
+@@ -22,6 +22,8 @@
+   <script src="agenda.js" defer></script>
+   <script src="calendar.js" defer></script>
+   <script src="teachers.js" defer></script>
++  <script src="teacher-tools.js" defer></script>
++  <script src="teacher-view.js" defer></script>
+   <script src="room-survey.js" defer></script>
+   <script src="visit-stats.js" defer></script>
+   <script src="app.js" defer></script>
+@@ -50,6 +52,7 @@
+   </script>
+   <link rel="stylesheet" href="style.css">
+   <link rel="stylesheet" href="groups.css">
++  <link rel="stylesheet" href="teacher-tools.css">
+   <link rel="stylesheet" href="desktop.css" media="(min-width: 1024px)">
+   <link rel="stylesheet" href="room-survey.css">
+ </head>
+@@ -97,6 +100,7 @@
+     <div id="dayView">
+     <!-- подписи столбцов «Сегодня · 3 пары · до 14:20» — только на компьютере (desktop.css) -->
+     <h2 class="col-head" id="dayHead"><span id="dayHeadT"></span><small id="dayHeadM"></small></h2>
++    <section id="teacherBar" aria-label="Преподавателю" hidden></section>
+     <div class="day-options">
+       <details id="base" class="base" hidden>
+         <summary><span id="baseTitle"></span><span class="base-short">Без замен</span></summary>
+@@ -281,6 +285,16 @@
+     </form>
+   </dialog>
+
++  <dialog id="teacherDialog" class="favorite-dialog" aria-labelledby="teacherTitle">
++    <form method="dialog" class="compare-head">
++      <h2 id="teacherTitle">Преподавателю</h2>
++      <button class="close" aria-label="Закрыть" autofocus>✕</button>
++    </form>
++    <div id="teacherControls"></div>
++    <div id="teacherPanel" role="region" aria-labelledby="teacherTitle" tabindex="0"></div>
++  </dialog>
++  <section id="teacherPrint" hidden></section>
++
+   <dialog id="groupCompare" class="favorite-dialog" aria-labelledby="compareTitle">
+     <form method="dialog" class="compare-head">
+       <h2 id="compareTitle">Обе группы</h2>
+--- a/site/app.js
++++ b/site/app.js
+@@ -11,6 +11,11 @@
+   var SECOND_KEY = "utgt-second-group";
+   var state = { weekOpen: {}, infoOpen: null, offset: 0, data: null, zamena: {}, group: null, teacher: null, schedules: {}, open: {}, pickWho: "group" };
+   var params = new URLSearchParams(location.search);
++  var teacherView = window.TeacherView.create({
++    state: state, params: params, store: store, esc: esc, nice: nice, short: shortTeacher, room: roomLabel,
++    teacherDay: teacherDay, build: build, allGroups: allGroups, compareLesson: compareLesson,
++    setTeacher: setTeacher, setGroup: setGroup, stale: staleHTML, render: render
++  });
+   var roomSurvey = window.UTGTRoomSurvey ? window.UTGTRoomSurvey.mount(window, document) : { select: function () {}, update: function () {} };
+
+   // Старые браузеры без <dialog> (iOS до 15.4): окна открываются и закрываются атрибутом open
+@@ -334,6 +339,8 @@
+     if (state.needsFirstDay && !animate) return;
+     state.needsFirstDay = false;
+     drawMyGroup();
++    teacherView.begin();
++    state.shareDay = null;
+     if ($("groupCompare").open && !$("compareBody").hasAttribute("aria-busy")) drawComparison(compareDate, true);
+     var now = A.moscowNow(), token = render.token = (render.token || 0) + 1;
+     setClock(now.time);
+@@ -393,6 +400,8 @@
+     $("images").hidden = true;
+     $("base").hidden = true;
+     $("shareBtn").hidden = true;
++    $("nextUp").hidden = true;
++    teacherView.show();
+     $("weekView").innerHTML = failure;
+     $("infoBtn").hidden = true;
+     $("banner").hidden = true;
+@@ -488,14 +497,15 @@
+       replaceRows($("weekView"), days.map(function (ag, i) {
+         var d = dates[i];
+         var body = ag.items.length ? ag.items.map(function (it) {
+-          var who = shortTeacher(it.teacher);
++          var who = shortTeacher(it.teacher) + (it.guessed ? " (предположительно)" : "");
+           return '<li class="' + (it.changed ? "changed" : "") + '"><span class="t">' + it.startText + "</span>" +
+-            '<span class="s">' + esc(nice(it.subject)) + (A.roomNotice(it) ? " ⚠️ " + esc(A.roomNotice(it)) : "") + (it.changed ? ' <span class="tag">замена</span>' : "") + "</span>" +
++            '<span class="s">' + esc(nice(it.subject)) + (A.roomNotice(it) ? " ⚠️ " + esc(A.roomNotice(it)) : "") + (it.changed ? ' <span class="tag">замена</span>' : "") + teacherView.guess(it) + "</span>" +
+             '<span class="r">' + esc(String(it.room || "").split(" / ").map(roomLabel).join(" / ")) + "</span>" +
+             detHTML(it, [nice(it.subject) !== it.subject ? it.subject : "", who, it.was ? "Было по расписанию: " + nice(it.was) : ""].concat(roomPlaces(it.room))) + "</li>";
+         }).join("") : '<li class="none">' + (ag.off ? esc(ag.off.reason) : "Занятий нет") + "</li>";
+         return weekDayHTML(d, i, now, d === now.date ? ' <span class="tag state">сегодня</span>' : "", body, ag.items.length, orders[i]);
+       }).join("") + '<p class="hint">' + (state.indexFailed ? "Список замен временно недоступен — расписание может быть неполным." : "Замены показаны только на дни, на которые их уже опубликовали.") + "</p>");
++      teacherView.show();
+       animIn($("weekView"));
+     }).catch(function () { renderFailure(token); });
+   }
+@@ -519,7 +529,7 @@
+   }
+
+   // Расписание дня с учётом праздников, каникул и практики из учебного графика группы
+-  function build(date, schedule, z, group) {
++  function build(date, schedule, z, group, bothLanguages) {
+     group = group || state.group;
+     // каникулы и практика (только строки замен), конец семестра — в A.groupDay (так же считает бот домашки)
+     var ag = A.groupDay(date, schedule, state.data.bells, z, C.dayOff(date, state.data.calendar, group), state.data.validTo);
+@@ -534,7 +544,7 @@
+       if (/Разговоры о важном/i.test(it.subject) && !it.teacher && cur) { it.teacher = cur; it.curator = true; }
+     });
+     // иностранный язык: только своя подгруппа (если язык выбран)
+-    return A.forLanguage(ag, lang());
++    return bothLanguages ? ag : A.forLanguage(ag, lang());
+   }
+
+   // Значок интернета у часов (вайфай: две толстые скруглённые дуги и точка). Цвет — только когда есть повод:
+@@ -651,7 +661,8 @@
+     if (it && (it.event || /^\s*мероприятие(?:\s|\(|:|$)/i.test(String(it.subject || "")))) return "";
+     if (!teacher) return it && /Разговоры о важном/i.test(it.subject) ? "Ведёт куратор группы."
+       : "Преподаватель неизвестен — этого предмета нет в расписании группы.";
+-    return "<strong>" + esc(shortTeacher(teacher)) + "</strong>" + (it && it.curator ? "Куратор группы" : "");
++    return "<strong>" + esc(shortTeacher(teacher)) + "</strong>" + (it && it.curator ? "Куратор группы" : "") +
++      (it && it.guessed ? "Преподаватель определён по обычному расписанию. В распоряжении фамилии нет." : "");
+   }
+
+   // Языковая подгруппа: по умолчанию английский (обычное расписание), тумблер — немецкий
+@@ -944,13 +955,13 @@
+         html += "<p>Сегодня по расписанию пар нет.</p>";
+       } else {
+         html += w.now
+-          ? '<p><span class="lbl">Сейчас</span>пара у ' + esc(w.now.group) + " до " + w.now.endText + " — " + esc(placeText(w.now.room)) + "</p>"
++          ? '<p><span class="lbl">Сейчас</span>пара у ' + esc(w.now.group) + " до " + w.now.endText + " — " + esc(placeText(w.now.room)) + teacherView.guess(w.now) + "</p>"
+           : w.unclear ? '<p><span class="lbl">Уточните время</span>' + esc(w.unclear.group) + ' · ' +
+-            esc(w.unclear.subject) + ' · ' + esc(placeText(w.unclear.room)) + '. ' + esc(A.timeNotice(w.unclear)) + '</p>'
++            esc(w.unclear.subject) + ' · ' + esc(placeText(w.unclear.room)) + '. ' + esc(A.timeNotice(w.unclear)) + teacherView.guess(w.unclear) + '</p>'
+           : '<p><span class="lbl">Сейчас</span>пары нет</p>';
+         if (w.next && w.next !== w.unclear) {
+           html += '<p><span class="lbl">Дальше</span>в ' + w.next.startText + " у " + esc(w.next.group) + " — " +
+-            (w.now && w.now.room === w.next.room ? "там же" : esc(placeText(w.next.room))) + "</p>";
++            (w.now && w.now.room === w.next.room ? "там же" : esc(placeText(w.next.room))) + teacherView.guess(w.next) + "</p>";
+         } else if (!w.unclear) {
+           html += w.now ? '<p><span class="lbl">Дальше</span>на сегодня последняя</p>' : '<p><span class="lbl">Дальше</span>сегодня пар больше нет</p>';
+         }
+@@ -1166,6 +1177,7 @@
+     $("unverified").hidden = !!schedule.verified;
+     $("lessonHint").hidden = !ag.items.length;
+     $("shareBtn").hidden = !ag.items.length;
++    teacherView.show();
+
+     $("images").hidden = !z || !z.images.length;
+     $("imageList").innerHTML = imagesHTML(z, date);
+@@ -1328,6 +1340,7 @@
+       else if (it.changed) tags += '<span class="tag">замена</span>';
+       if (it.event) tags += '<span class="tag">' + (it.event.dress === "yes" ? "парадная форма" : "без парадной формы") + "</span>";
+       if (it.uncertain && !it.maybeCancel) tags += '<span class="tag" title="распознано неуверенно">?</span>';
++      tags += teacherView.guess(it);
+       var who = [shortTeacher(it.teacher), it.was ? "вместо: " + it.was : ""].filter(Boolean).join(" · ");
+       var key = it.startText + " " + it.subject + (it.event ? " " + it.event.id : "");
+       var fix = updRow(upd, it), wasLine = "";
+@@ -1423,10 +1436,10 @@
+       x.fillStyle = "#10131a"; f(600, 20);
+       r.sub.forEach(function (l, j) { x.fillText(l, TX, y + 34 + j * 26); });
+       var ly = y + 34 + r.sub.length * 26 - 2;
+-      x.fillStyle = "#6b7280"; f(400, 16); x.fillText(r.it.teacher || "", TX, ly);
++      x.fillStyle = "#6b7280"; f(400, 16); x.fillText(r.it.teacher || "", TX, ly, W - TX - P - (r.it.guessed ? 180 : 72));
+       if (r.it.changed) {
+-        var tw = r.it.teacher ? x.measureText(r.it.teacher + "  ").width : 0;
+-        x.fillStyle = "#9a5b00"; f(600, 15); x.fillText("замена", TX + tw, ly);
++        var tw = r.it.teacher ? Math.min(x.measureText(r.it.teacher) + 10, W - TX - P - (r.it.guessed ? 170 : 62)) : 0;
++        x.fillStyle = "#9a5b00"; f(600, 15); x.fillText(r.it.guessed ? "предположительно · замена" : "замена", TX + tw, ly, W - TX - tw - P);
+       }
+       if (r.room) { x.fillStyle = col; f(700, 20); x.textAlign = "right"; x.fillText(r.room, W - P, y + 34); x.textAlign = "left"; }
+       x.fillStyle = "#8b4700"; f(400, 16);
+@@ -1442,11 +1455,12 @@
+   $("shareBtn").addEventListener("click", function () {
+     var d = state.shareDay;
+     if (!d) return;
+-    var url = shareCanvas(d.ag, d.date, shareStatus(d.ag, d.order)).toDataURL("image/png"), bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
++    var canvas = d.teacher ? teacherView.canvas(d) : shareCanvas(d.ag, d.date, shareStatus(d.ag, d.order));
++    var url = canvas.toDataURL("image/png"), bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
+     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+     // имя файла латиницей: с русскими буквами браузер может молча заменить его на «download»
+     var lat = String(state.group).replace(/[А-ЯЁ]/g, function (ch) { return "ABVGDEEZZIIKLMNOPRSTUFHCCSSYYYEUA".charAt("АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ".indexOf(ch)) || "X"; });
+-    var name = "raspisanie-" + lat + "-" + d.date.slice(8) + "." + d.date.slice(5, 7) + ".png";
++    var name = "raspisanie-" + (d.teacher ? "teacher" : lat) + "-" + d.date.slice(8) + "." + d.date.slice(5, 7) + ".png";
+     var blob = new Blob([bytes], { type: "image/png" }), file = typeof File === "function" ? new File([blob], name, { type: "image/png" }) : null;
+     function download() {
+       var a = document.createElement("a");
+@@ -1679,11 +1693,22 @@
+       (/^\s*мероприятие(?:\s|\(|:|$)/i.test(it.subject) ? "" : " Возможен дистант.");
+   }
+
+-  function teacherDay(date) {
++  function teacherDay(date, name) {
++    name = name || state.teacher;
+     return Promise.all([allGroups(), zamenaFor(date)]).then(function (r) {
+-      var expired = state.data.validTo && date > state.data.validTo;  // семестр закончился — старое не показываем
+-      var d = Teachers.day(state.teacher, date, expired ? [] : r[0], state.data.bells, state.data.calendar,
++      var expired = (state.data.validTo && date > state.data.validTo) || (state.data.validFrom && date < state.data.validFrom);
++      var d = Teachers.day(name, date, expired ? [] : r[0], state.data.bells, state.data.calendar,
+         function (g) { return zamenaForGroup(r[1], g); });
++      d.teacher = name;
++      d.date = date;
++      d.changes = [];
++      if (r[1] && !r[1].load_failed && !expired) {
++        var base = Teachers.day(name, date, r[0], state.data.bells, state.data.calendar, function () {
++          return { title: r[1].title, week_doubt: r[1].week_doubt, changes: [] };
++        });
++        d.changes = TeacherTools.changes(base.entries, d.entries);
++        d.removed = d.changes.filter(function (c) { return !c.after; }).map(function (c) { return c.before; });
++      }
+       d.z = r[1];
+       d.week = A.weekNumber(date, r[0][0].schedule, r[1]);
+       d.expired = !!expired;
+@@ -1756,17 +1781,18 @@
+       var list = $("list");
+       list.removeAttribute("aria-busy");
+       list.innerHTML = d.items.length ? d.items.map(function (it, idx) {
+-        var gapRow = idx ? gapHTML(d.items[idx - 1], it, date, now) : "";
++        var gapRow = idx ? gapHTML(d.items[idx - 1], it, date, now) + teacherView.walk(d.items, idx) : "";
+         var tags = "";
+         if (it.state === "now") tags += '<span class="tag state">идёт · ещё ' + C.minutesText(it.end - now.minutes) + "</span>";
+         if (it.maybeCancel) tags += '<span class="tag">возможно, отменена — сверьтесь с картинкой</span>';
+         else if (it.changed) tags += '<span class="tag">замена</span>';
+         if (it.uncertain && !it.maybeCancel) tags += '<span class="tag" title="распознано неуверенно">?</span>';
++        tags += teacherView.guess(it);
+         var n = lessonsLabel(it.lessons);
+         return gapRow + '<article class="lesson tlesson ' + subjColor(it.subject) + " " + (it.state || "") + (it.changed ? " changed" : "") + '" style="--i:' + idx + '">' +
+           lessonTimeHTML(it) +
+           '<div><div class="subj">' + subjectsHTML(it.subject) + tags + "</div>" +
+-          '<div class="who"><span class="groups">' + it.groups.map(esc).join(", ") + "</span>" +
++          '<div class="who"><span class="groups">' + teacherView.links(it.groups, date) + "</span>" +
+           (n ? ' · <span class="nw">' + n + "</span>" : "") + "</div></div>" +
+           '<div class="room">' + (it.rooms.length ? (it.rooms.every(function (r) { return /-\?$/.test(r); }) ? "" : "ауд. ") + it.rooms.map(roomLabel).map(esc).join(", ") : "") + "</div>" +
+           (it.missingRoomGroups ? '<div class="who" style="grid-column:1/-1">' + teacherRoomNotice(it) + "</div>" : "") +
+@@ -1782,8 +1808,9 @@
+       }).join(", ") : "";
+       $("unverified").hidden = true;
+       $("lessonHint").hidden = true;
+-      $("shareBtn").hidden = true;
+-      $("nextUp").hidden = true;
++      $("shareBtn").hidden = !!d.expired;
++      state.shareDay = d.expired ? null : d;
++      teacherView.show([d], now);
+       var z = d.z;
+       $("images").hidden = !z || !z.images.length;
+       $("imageList").innerHTML = imagesHTML(z, date);
+@@ -1796,21 +1823,20 @@
+     var monday = A.addDays(base, wd === 7 ? 1 : 1 - wd);
+     var dates = [0, 1, 2, 3, 4, 5].map(function (i) { return A.addDays(monday, i); });
+     var token = render.token;
+-    Promise.all(dates.map(teacherDay)).then(function (days) {
++    Promise.all(dates.map(function (date) { return teacherDay(date); })).then(function (days) {
+       if (outdated(token)) return;
+       teacherHeader();
+       setTitle("Неделя: " + C.dayMonth(dates[0]) + " — " + C.dayMonth(dates[5]));
+       $("week").textContent = days[0].week + "-я неделя";
+       var counts = days.map(function (d) { return pairCount(d.items); });
+-      var total = counts.reduce(function (n, count) { return n + count; }, 0);
+-      replaceRows($("weekView"), '<p class="total">' + pairLabel(total) + " за неделю</p>" +
++      replaceRows($("weekView"), teacherView.summary(days) +
+         days.map(function (d, i) {
+           var date = dates[i];
+           var body = d.items.length ? d.items.map(function (it) {
+             return '<li class="' + (it.changed ? "changed" : "") + '"><span class="t">' + it.startText + "</span>" +
+               '<span class="s">' + esc(nice(it.subject)) + ' <span class="g">' + it.groups.map(esc).join(", ") + "</span>" +
+               (it.missingRoomGroups ? " " + teacherRoomNotice(it) : "") +
+-              (it.changed ? ' <span class="tag">замена</span>' : "") + "</span>" +
++              (it.changed ? ' <span class="tag">замена</span>' : "") + teacherView.guess(it) + "</span>" +
+               '<span class="r">' + it.rooms.map(roomLabel).map(esc).join(", ") + "</span>" +
+               detHTML(it, [nice(it.subject) !== it.subject ? it.subject : "",
+                 (it.groups.length > 1 ? "Поток: " : "Группа: ") + it.groups.join(", ")].concat(roomPlaces(it.rooms.join(" / ")))) + "</li>";
+@@ -1819,6 +1845,7 @@
+             (counts[i] ? ' <span class="cnt">' + pairLabel(counts[i]) + "</span>" : ""),
+             body, d.items.length, d.z);
+         }).join("") + '<p class="hint">Замены учтены на дни, на которые их уже опубликовали.</p>');
++      teacherView.show(days, now);
+       animIn($("weekView"));
+     }).catch(function () { renderFailure(token); });
+   }
+@@ -1959,7 +1986,10 @@
+     setInterval(tick, 1000);
+     function wake(event) {
+       if (document.hidden) return;
++      if (teacherView.watching() && (event.type === "visibilitychange" || event.persisted) && navigator.onLine &&
++          Date.now() - loaded > 60000) { refresh(); return; }
+       tick();
++      teacherView.check();
+       if (!refreshing && !state.reloading && (event.type === "visibilitychange" || event.persisted)) refreshSelectedOrder();
+     }
+     document.addEventListener("visibilitychange", wake);
+@@ -2049,6 +2079,7 @@
+     $("secondGroup").setAttribute("aria-pressed", String(current === second));
+   }
+   $("myGroupStar").addEventListener("click", function () {
++    if (state.teacher) return teacherView.pin();
+     if (!state.group || state.teacher) return;
+     var home = homeGroup(), second = secondGroup();
+     if (home === state.group) saveHomeGroup(second);
+@@ -2102,7 +2133,7 @@
+     return '<div class="compare-lesson ' + subjColor(it.subject) + (current ? ' current' : '') + (cancelled ? ' cancelled-item' : '') + '">' +
+       '<time>' + (current ? 'Сейчас · ' : '') + esc(it.startText) + '–' + esc(it.endText) + '</time>' +
+       (status ? '<em>' + status + '</em>' : '') + '<strong>' + esc(title) + '</strong>' +
+-      (!cancelled && it.teacher ? '<small>' + esc(shortTeacher(it.teacher)) + '</small>' : '') +
++      (!cancelled && it.teacher ? '<small>' + esc(shortTeacher(it.teacher)) + (it.guessed ? ' · предположительно' : '') + '</small>' : '') +
+       (!cancelled && room ? '<span>' + esc(room) + '</span>' : '') + '</div>';
+   }
+   function compareHTML(groups, schedules, date, order) {
+--- a/site/teachers.js
++++ b/site/teachers.js
+@@ -92,22 +92,23 @@
+         if (!still) removed.push({ group: s.group, subject: split(it.subject)[i] || it.subject, startText: it.startText, endText: it.endText, start: it.start });
+       });
+     }
+-    return { items: items, removed: removed };
++    return { items: items, removed: removed, conflicts: (ag.manual_conflicts || []).length };
+   }
+
+   // День преподавателя: пары по времени; одна и та же пара у нескольких групп (поток) — одной строкой
+   // schedules: [{ group, schedule, curator }]; zamena(group) -> замены группы на эту дату или null
+   function day(teacher, date, schedules, bells, calendar, zamena) {
+-    var who = norm(teacher), all = [], removed = [];
++    var who = norm(teacher), all = [], removed = [], conflicts = false;
+     schedules.forEach(function (s) {
+       var r = groupDay(who, s, date, bells, calendar, zamena ? zamena(s.group) : null);
+       all = all.concat(r.items);
+       removed = removed.concat(r.removed);
++      if (r.conflicts) conflicts = true;
+     });
+     all.sort(function (a, b) { return a.start - b.start || a.group.localeCompare(b.group, "ru"); });
+     var items = [];
+     all.forEach(function (l) {
+-      var same = items.filter(function (x) { return x.start === l.start && !!x.startOnly === !!l.startOnly &&
++      var same = items.filter(function (x) { return x.start === l.start && x.end === l.end && !!x.startOnly === !!l.startOnly &&
+         x.overlapTime === l.overlapTime && x.usualStart === l.usualStart && norm(x.subject) === norm(l.subject); })[0];
+       if (same) {
+         same.groups.push(l.group);
+@@ -126,7 +127,8 @@
+       if (l.roomUnspecified) items[items.length - 1].missingRoomGroups = [l.group];
+     });
+     removed.sort(function (a, b) { return a.start - b.start; });
+-    return { items: items, removed: removed };
++    // У потока только одна группа могла сменить кабинет. Для сравнения сохраняем строки до объединения.
++    return { items: items, removed: removed, entries: all, conflicts: conflicts };
+   }
+
+   // Где сейчас и где следующая пара — для подсказки в карточке урока
+--- a/site/sw.js
++++ b/site/sw.js
+@@ -5,6 +5,16 @@
+ // (data/teachers.json, data/rooms.json, data/info.json) — обновилось хоть одно из них,
+ // версия меняется, и офлайн получает свежие данные без ручной очистки кэша.
+ var CACHE = "utgt-__BUILD__";
++// Ссылка всегда остаётся в пределах этого сайта, включая отдельный тестовый путь.
++self.addEventListener("notificationclick", function (event) {
++  var data = event.notification.data;
++  if (!data || !data.teacher || !data.date) return;
++  event.notification.close();
++  var url = new URL("./", self.registration.scope);
++  url.searchParams.set("teacher", data.teacher);
++  url.searchParams.set("date", data.date);
++  event.waitUntil(self.clients.openWindow(url.href));
++});
+ var ROOT = new URL("./", location.href);
+
+ // На том же домене живёт тестовый сайт со своим офлайном. Имена основных сборок
