@@ -192,6 +192,18 @@ html:has(#whiteout[open]) .appearance-layer { visibility:hidden; }
 }
 @media (max-height:430px) and (max-width:390px) { #stormHint { display:none; } }
 
+.quest-entry {
+  display:flex; align-items:center; gap:12px; padding:13px 15px; margin:14px 0;
+  background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:15px;
+  text-decoration:none; text-align:left; line-height:1.28;
+}
+.quest-entry svg { width:27px; color:var(--accent); flex:none; }
+.quest-entry small { display:block; margin-top:3px; font-size:13px; color:var(--muted); }
+.quest-entry strong { margin-left:auto; color:var(--accent); font-size:14px; }
+.quest-entry:is(:hover, :focus-visible) { border-color:var(--accent); }
+#dayView:has(#langSwitch[hidden]) .quest-entry { display:none; }
+@media(max-width:350px) { .quest-entry svg { display:none; } }
+
 /* A break replaces only the empty day, never a schedule or an alert. */
 #list:has(> .break-card) {
   container-type:inline-size; border:0; background:none; padding:0; margin-bottom:15px;

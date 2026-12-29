@@ -25,6 +25,7 @@ def prepare(root, appearance):
     subprocess.run(["git", "apply", str(HERE / "teacher-ui.patch")], cwd=root, check=True)
     subprocess.run(["git", "apply", str(HERE / "holiday-ui.patch")], cwd=root, check=True)
     shutil.copytree(HERE / "site" / "recess", site / "recess", dirs_exist_ok=True)
+    shutil.copytree(HERE / "site" / "zachet", site / "zachet", dirs_exist_ok=True)
     for filename in ("snow.js", "appearance-renderer.js", "winter.js", "whiteout.js", "winter.css",
                      "teacher-tools.js", "teacher-view.js", "teacher-tools.css"):
         shutil.copyfile(HERE / "site" / filename, site / filename)
@@ -35,6 +36,14 @@ def prepare(root, appearance):
     change(rules, "'utgt-ukhta-weather-v1'", "'utgt-ukhta-weather-preview-v1'")
 
     page = site / "index.html"
+    # Keep game code off the timetable's loading path.
+    switch = '<label class="switch" id="langSwitch"'
+    change(page, switch, '''<a class="quest-entry" href="zachet/">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M7 6h10q3 0 4 5l1 6q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-6q1-5 4-5Z"/><path d="M6 11h4m-2-2v4m7-1h.1M18 10h.1"/>
+      </svg><span><b>Зачётный квест</b><small>Найди преподавателей и сдай зачёты</small></span><strong>Играть</strong>
+    </a>
+    ''' + switch)
     # Keep the new timetable, room flags, "My group" and date handling intact.
     # Only the appearance button and its own dialog come from the old page.
     legacy = (appearance / "site" / "index.html").read_text(encoding="utf-8")
