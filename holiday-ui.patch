@@ -1,0 +1,113 @@
+diff --git a/site/app.js b/site/app.js
+index dba99be..693b7a8 100644
+--- a/site/app.js
++++ b/site/app.js
+@@ -1096,6 +1096,83 @@
+       orderWarning(z) + ". Сверьте пары с распоряжением.") + "</div>";
+   }
+
++  // The academic calendar decides whether a break is in progress. Never
++  // replace a lesson, a cancelled class, an order or a warning with a joke.
++  function winterBreak(ag, date) {
++    if (state.teacher || !state.group || ag.expired || !ag.off || ag.items.length ||
++        (ag.cancelled && ag.cancelled.length) || (ag.manual_conflicts && ag.manual_conflicts.length)) return null;
++    var period = C.current(date, state.data.calendar, state.group);
++    return period && period.type === "kanikuly" && period.no_classes &&
++      /зимн/i.test(period.name) ? period : null;
++  }
++
++  var breakLooks = {
++    director: ["Отдыхать!", "Это приказ", "Директор подпрыгивает с листом бумаги и машет рукой"],
++    sketch: ["Я после", "последней пары", "Человечек с полей тетради скачет от радости"],
++    cat: ["Будильник,", "пока!", "Рыжий кот машет лапой, будильник летит кувырком"],
++    snowman: ["Рассыпаюсь", "от счастья!", "Снеговик подпрыгивает и снова собирается"],
++    student: ["Сессия,", "прощай!", "Студент прыгает с зачёткой и машет варежкой"]
++  };
++  var lookNames = {director:"Директор", sketch:"На полях", cat:"Кот", snowman:"Снеговик", student:"Студент"};
++  var breakLook = params.get("holiday");
++  if (!Object.prototype.hasOwnProperty.call(breakLooks, breakLook)) breakLook = "director";
++  var lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
++
++  function refreshBreakArt(replay) {
++    var art = $("list").querySelector(".break-art");
++    if (!art) return;
++    var prefs = {};
++    try { prefs = JSON.parse(store("utgt-appearance-preview-v4")) || {}; } catch (_) {}
++    var still = lessMotion.matches || prefs.mode === "off" || prefs.holidays === false ||
++      prefs.intensity === 0 || (navigator.connection && navigator.connection.saveData);
++    var img = art.querySelector("img");
++    var url = "recess/" + breakLook + (still ? "-still" : "") + ".webp";
++    art.disabled = !!still;
++    art.setAttribute("aria-label", breakLooks[breakLook][2] + (still ? "" : ". Повторить анимацию"));
++    if (!replay && img.getAttribute("src") === url) return;
++    img.onerror = function () { art.hidden = true; };
++    img.onload = function () { art.hidden = false; };
++    img.src = url;
++  }
++
++  function drawBreak(period, ag) {
++    var list = $("list"), labels = breakLooks[breakLook];
++    var reason = ag.off.kind === "holiday" ? ag.off.reason : period.name;
++    var key = [period.from, period.to, reason, breakLook].join("|");
++    if (list.firstElementChild && list.firstElementChild.dataset.breakKey === key) return;
++    var looks = Object.keys(lookNames);
++    list.innerHTML = '<div class="break-card look-' + breakLook + '">' +
++      '<div class="break-copy"><div class="break-kicker"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">' +
++      '<path d="M12 1v22M2.5 6.5l19 11M2.5 17.5l19-11M9 3l3 3 3-3M9 21l3-3 3 3M3 10l4-1-1-4m15 9-4 1 1 4M6 19l1-4-4-1m15-9-1 4 4 1"/></svg>' +
++      esc(reason) + '</div><strong>' + labels[0] + '<br>' + labels[1] + '</strong>' +
++      '<p>Пар нет до <b>' + C.dayMonth(period.to).replace(" ", "&nbsp;") + '</b> включительно.</p></div>' +
++      '<button class="break-art" type="button" hidden><img alt="" decoding="async" fetchpriority="low" width="240" height="240">' +
++      '<svg class="break-replay" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.3" fill="none"><path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6"/></svg></button></div>' +
++      '<div class="break-picker" role="group" aria-label="Варианты открытки">' +
++      '<button type="button" aria-label="Предыдущий вариант">‹</button>' +
++      '<select aria-label="Выбрать персонажа">' + looks.map(function (id, index) {
++        return '<option value="' + id + '">' + (index + 1) + ' / ' + looks.length + ' · ' + lookNames[id] + '</option>';
++      }).join("") + '</select><button type="button" aria-label="Следующий вариант">›</button>' +
++      '<a href="recess/' + breakLook + '.gif" target="_blank" rel="noopener" aria-label="Открыть GIF в новой вкладке">GIF ↗</a></div>';
++    list.firstElementChild.dataset.breakKey = key;
++    list.querySelector(".break-art").onclick = function () { refreshBreakArt(true); };
++    var picker = list.querySelector(".break-picker"), select = picker.querySelector("select");
++    select.value = breakLook;
++    function choose(index, focus) {
++      breakLook = looks[(index + looks.length) % looks.length];
++      params.set("holiday", breakLook);
++      history.replaceState(null, "", "?" + params.toString() + location.hash);
++      drawBreak(period, ag);
++      list.querySelector(".break-picker").children[focus].focus({preventScroll:true});
++    }
++    picker.children[0].onclick = function () { choose(select.selectedIndex - 1, 0); };
++    select.onchange = function () { choose(select.selectedIndex, 1); };
++    picker.children[2].onclick = function () { choose(select.selectedIndex + 1, 2); };
++    refreshBreakArt(false);
++  }
++  if (lessMotion.addEventListener) lessMotion.addEventListener("change", function () { refreshBreakArt(false); });
++  $("appearanceForm").addEventListener("input", function () { setTimeout(function () { refreshBreakArt(false); }, 0); });
++
+   function draw(ag, z, date, schedule, now) {
+     var g = state.group;
+     document.title = "Расписание УТЖТ · " + g;
+@@ -1164,7 +1241,13 @@
+     $("infoBtn").classList.toggle("upd", !!upd);
+     drawBase(ag, z, date, schedule);
+
+-    replaceRows($("list"), cardsHTML(ag, date, now, upd));
++    // The test site is a static snapshot. Keep its freshness warning visible
++    // and only offer the dated example on an empty day in the calendar.
++    var vacation = !z && (!staleNote || params.has("holiday")) && !upd && schedule.verified && winterBreak(ag, date);
++    if (vacation) {
++      $("week").textContent = "";
++      drawBreak(vacation, ag);
++    } else replaceRows($("list"), cardsHTML(ag, date, now, upd));
+     $("list").removeAttribute("aria-busy");
+     drawDayHead(ag, date, now);
+     drawNextUp(ag, date, now);
+@@ -2570,7 +2653,8 @@
+     return day.then(function (today) {
+       if (outdated(token)) return;
+       var last = today.items[today.items.length - 1];
+-      if (today.weekday === 7 || !last || (!last.startOnly && now.minutes >= last.end)) state.offset = nextOffset(now);
++      if (today.weekday === 7 || (!last ? !winterBreak(today, now.date) :
++          (!last.startOnly && now.minutes >= last.end))) state.offset = nextOffset(now);
+       render(true);
+     });
+   }

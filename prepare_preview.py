@@ -23,6 +23,8 @@ def prepare(root, appearance):
     # Apply the two-group picker and substitution controls to this pinned preview only.
     subprocess.run(["git", "apply", str(HERE / "schedule-ui.patch")], cwd=root, check=True)
     subprocess.run(["git", "apply", str(HERE / "teacher-ui.patch")], cwd=root, check=True)
+    subprocess.run(["git", "apply", str(HERE / "holiday-ui.patch")], cwd=root, check=True)
+    shutil.copytree(HERE / "site" / "recess", site / "recess", dirs_exist_ok=True)
     for filename in ("snow.js", "appearance-renderer.js", "winter.js", "whiteout.js", "winter.css",
                      "teacher-tools.js", "teacher-view.js", "teacher-tools.css"):
         shutil.copyfile(HERE / "site" / filename, site / filename)
@@ -84,7 +86,7 @@ def prepare(root, appearance):
     # daily visit count, service worker registration and offline caches alone.
     for path in (site / "app.js", page, site / "room-survey.js", site / "teacher-view.js"):
         text = path.read_text(encoding="utf-8")
-        text = re.sub(r"""(['"])utgt-(?!desk['"])""", r"\1utgt-preview-", text)
+        text = re.sub(r"""(['"])utgt-(?!(?:desk|appearance-preview-v4)['"])""", r"\1utgt-preview-", text)
         path.write_text(text, encoding="utf-8")
     app = site / "app.js"
     # A worker for / belongs to production. Installing the preview's own
