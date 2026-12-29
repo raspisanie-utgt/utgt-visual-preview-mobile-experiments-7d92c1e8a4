@@ -1,25 +1,144 @@
 /* The game runs separately from the timetable and never calls its network APIs. */
 (()=>{
   'use strict';
-  const {rooms,subjects}=Campus;
+  if(typeof Roster==='undefined'||typeof QuestEngine==='undefined'||typeof Pixels==='undefined'){
+    document.getElementById('loadError').hidden=false;return;
+  }
+  const {rooms}=Campus;
   const $=id=>document.getElementById(id);
   const icon=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>';
   const safe=value=>String(value).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const key='utgt-preview-zachet-v1';
+  const prefix='utgt-preview-zachet-v2',legacy='utgt-preview-zachet-v1';
+  const soundKey=legacy+'-sound';
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
   const ctx=$('actors').getContext('2d'), scene=$('scene').getContext('2d');
-  const dialog=$('dialog'),content=$('content');
-  let s,sound=false,ac,frame=0,route=null,blink=0,tip=0,focusBefore=null,view='',paper=null,rendered=-1;
+  const dialog=$('dialog'),content=$('content'),main=document.querySelector('main');
+  const uri=new URL(location.href),query=uri.searchParams;
+  const memory=new Map();
+  let s,Session,subjects,duel=null,choice={},sound=false,ac,frame=0,route=null,blink=0,tip=0,focusBefore=null,view='',paper=null,rendered=-1;
   let lit=null;
-  try {
-    const saved=JSON.parse(localStorage.getItem(key));
-    if(Session.valid(saved))s=saved;
-    sound=localStorage.getItem(key+'-sound')==='on';
-  }catch(_){}
-  if(!s)s=Session.fresh();
+  function read(k){
+    if(memory.has(k))return memory.get(k);
+    try{return localStorage.getItem(k)}catch(_){return null}
+  }
+  function keep(k,value){
+    memory.set(k,value);
+    try{localStorage.setItem(k,value)}catch(_){$('temporary').hidden=false}
+  }
+  function parsed(k){
+    try{return JSON.parse(read(k))}catch(_){return null}
+  }
+  const gameKey=(engine,challenge)=>prefix+':'+engine.key+(challenge?':challenge':'');
+  function stored(engine,challenge){
+    const val=parsed(gameKey(engine,challenge));
+    if(engine.valid(val)&&(!challenge||val.seed===challenge.seed))return val;
+    return !challenge&&!val?engine.migrate(parsed(legacy)):null;
+  }
   function save(){
-    try{localStorage.setItem(key,JSON.stringify(s));}
-    catch(_){$('temporary').hidden=false}
+    if(s)keep(gameKey(Session,duel),JSON.stringify(s));
+  }
+  function address(engine,challenge){
+    const next=new URL(location.href);
+    next.search='';next.hash='';
+    next.searchParams.set('group',engine.group);
+    next.searchParams.set('lang',engine.lang);
+    next.searchParams.set('mode',engine.mode);
+    if(challenge){
+      next.searchParams.set('run',challenge.seed.toString(36));
+      next.searchParams.set('points',String(challenge.points));
+    }
+    return next;
+  }
+  function switchTo(engine,challenge=null){
+    if(!engine)return;
+    stop();quiet();
+    Session=engine;subjects=engine.subjects;duel=challenge;
+    s=stored(engine,challenge)||engine.fresh(1,challenge?.seed);
+    if(!duel)keep(prefix+':profile',engine.key);
+    if(location.protocol!=='file:'){
+      try{history.replaceState(null,'',address(engine,challenge))}catch(_){}
+    }
+    save();
+    $('duelInfo').textContent=duel?'Цель — больше '+duel.points+' из 1000 очков.':'';
+    if(duel?.points===1000)$('duelInfo').textContent='Повтори идеальный результат — 1000 очков.';
+    showGame();
+  }
+  function showGame(){
+    $('picker').hidden=true;main.hidden=false;
+    document.title=Session.group+' · Зачётный квест · УТЖТ';
+    $('badge').hidden=false;$('badge').querySelector('span').textContent=Session.group;
+    $('badge').setAttribute('aria-label','Сменить группу или режим. Сейчас '+Session.group);
+    $('duel').hidden=!duel;
+    $('new').hidden=!!duel;
+    document.body.classList.toggle('marathon',Session.count>5);
+    $('badge').title='Сменить группу, язык или режим';
+    window.scrollTo(0,0);
+    refresh();
+  }
+  function setup(group,lang,mode){
+    stop();quiet();main.hidden=true;$('duel').hidden=true;
+    document.title='Выбери группу · Зачётный квест';
+    choice={group,lang,mode};
+    $('badge').hidden=!s;
+    if(s){
+      $('badge').querySelector('span').textContent='К игре';
+      $('badge').setAttribute('aria-label','Вернуться к игре');
+      $('badge').title='Вернуться к игре без изменений';
+    }
+    $('groups').innerHTML=[...new Set(Object.keys(Roster).map(g=>g[0]))].sort().map(year=>
+      '<div class="groupSet" role="group" aria-label="'+year+' курс"><div class="label">'+year+' курс</div><div class="groupRow">'+
+      Object.keys(Roster).filter(g=>g[0]===year).map(g=>'<button data-group="'+safe(g)+'">'+safe(g)+'</button>').join('')+'</div></div>').join('');
+    $('picker').hidden=false;
+    const c=$('illustration').getContext('2d');
+    Pixels.landscape(c,0,rooms);Pixels.hero(c,121,146);Pixels.cat(c,174,225);
+    updateChoice();
+    window.scrollTo(0,0);
+    if(s)$('pickTitle').focus({preventScroll:true});
+  }
+  function updateChoice(){
+    for(const key of ['group','mode','lang']){
+      $('picker').querySelectorAll('[data-'+key+']').forEach(el=>{
+        el.setAttribute('aria-pressed',String(el.dataset[key]===choice[key]));
+      });
+    }
+    const {group,lang,mode}=choice;
+    const engine=group?QuestEngine.profile(Roster,group,lang,mode):null;
+    const saved=engine&&stored(engine,null);
+    $('marathonSize').textContent=engine?'Весь состав · '+engine.staffSize:'Все преподаватели';
+    $('play').disabled=!engine;
+    $('play').querySelector('span').textContent=engine?(saved?'Продолжить · ':'Играть за ')+group:'Выбери группу';
+    $('pickNote').textContent=saved?'В зачётке '+engine.done(saved)+' из '+engine.count+'. Можно начать заново на карте.':
+      engine?'В раунде '+engine.count+(engine.count===4?' зачёта.':' зачётов.')+' Два верных ответа на каждый.':'Прогресс каждой группы сохраняется отдельно.';
+  }
+  $('picker').onclick=e=>{
+    const button=e.target.closest('button');
+    if(!button||button.disabled)return;
+    if(button.id==='play'){
+      switchTo(QuestEngine.profile(Roster,choice.group,choice.lang,choice.mode));
+      $('badge').focus({preventScroll:true});return;
+    }
+    for(const k of ['group','lang','mode'])if(button.dataset[k]){
+      choice[k]=button.dataset[k];updateChoice();return;
+    }
+  };
+  $('badge').onclick=()=>main.hidden?showGame():setup(Session.group,Session.lang,Session.mode);
+  $('leave').onclick=()=>switchTo(Session);
+  sound=read(soundKey)==='on';
+  function start(){
+    const [prev,prevLang,prevMode]=(read(prefix+':profile')||'').split(':');
+    const getGroup=value=>QuestEngine.canonical(value,Roster);
+    const group=query.has('group')?getGroup(query.get('group')):
+      getGroup(prev)||getGroup(read('utgt-preview-group'))||getGroup(read('utgt-preview-home-group'));
+    const lang=['en','de'].includes(query.get('lang'))?query.get('lang'):
+      group===prev&&prevLang==='de'?'de':group===prev&&prevLang==='en'?'en':
+        read('utgt-preview-lang')==='немецкий'?'de':'en';
+    const mode=(query.get('mode')||(group===prev?prevMode:null))==='all'?'all':'quick';
+    const run=query.get('run'),seed=parseInt(run,36),points=Number(query.get('points'));
+    const challenge=group&&/^[a-z0-9]{1,7}$/.test(run||'')&&seed>0&&seed<=0xffffffff&&
+      Number.isInteger(points)&&points>=0&&points<=1000?{seed,points}:null;
+    const engine=group&&QuestEngine.profile(Roster,group,lang,mode);
+    if(!engine||query.get('pick')==='1')setup(group,lang,mode);
+    else switchTo(engine,challenge);
   }
   function toggleSoundLabel(){
     $('sound').querySelector('use').setAttribute('href',sound?'#loud':'#muted');
@@ -44,21 +163,20 @@
   }
   $('sound').onclick=()=>{
     sound=!sound;fx('clue');toggleSoundLabel();
-    try{localStorage.setItem(key+'-sound',sound?'on':'off')}catch(_){}
+    keep(soundKey,sound?'on':'off');
   };
   const task=()=>s.tasks[s.target];
   const roomOf=()=>rooms[task().room];
-  const full=()=>Session.done(s)===4;
+  const full=()=>Session.done(s)===Session.count;
   const fmtFloor=r=>r.floor==='Цоколь'?'цоколь':r.floor;
-  function location(r){return 'Корпус '+(r.building+1)+', '+fmtFloor(r)+', '+r.wing}
   function avatar(root,id){
     const c=root.querySelector('.avatar');
-    if(c)Pixels.portrait(c.getContext('2d'),id);
+    if(c)Pixels.portrait(c.getContext('2d'),subjects[id].portrait);
   }
   function sight(){
     const t=task(),sub=subjects[t.id],r=roomOf(),finished=full();
-    const label=finished?'Зачётка заполнена':t.seen?'Кабинет найден':'Кого ищем';
-    let clue=finished?'Все четыре печати на месте.':t.seen||t.hint?fmtFloor(r)+', '+r.wing+' · кабинет '+r.number:r.clue;
+    const label=finished?'Зачётка заполнена':(duel?'Вызов · ':Session.mode==='all'?'Марафон · ':'')+(t.seen?'Кабинет найден':'Кого ищем');
+    let clue=finished?'Все печати на месте.':t.seen||t.hint?fmtFloor(r)+', '+r.wing+' · кабинет '+r.number:r.clue;
     if(!finished && s.building!==r.building)clue='Нажми на его название над картой.';
     $('mission').innerHTML='<div class="person"><canvas class="avatar" width="40" height="40" aria-hidden="true"></canvas>'+
       '<div class="who"><div class="tag">'+label+'</div><h2>'+(finished?'Сессия закрыта!':safe(sub.teacher))+'</h2>'+
@@ -74,7 +192,7 @@
       btn.querySelector('span').textContent=label2;
       btn.querySelector('use').setAttribute('href',finished?'#check':t.hint||t.seen||r.building!==s.building?'#right':'#clue');
     }
-    $('score').textContent=Session.done(s)+'/4';
+    $('score').textContent=Session.done(s)+'/'+Session.count;
     $('ledger').innerHTML=bookRows(false)+'<small class="book-tip">'+(finished?'Зачётка заполнена.':'Выбери предмет, чтобы сменить цель.')+'</small>';
     $('perks').innerHTML=icon('note')+'Шпаргалки · '+s.notes;
     $('perks').setAttribute('aria-label','Шпаргалки, осталось '+s.notes+'. Как получить?');
@@ -82,7 +200,7 @@
     $('cat').title=$('cat').getAttribute('aria-label');
   }
   function bookRows(modal){
-    return '<div class="booktitle"><span '+(modal?'id="modalHeading"':'')+'><img class="pixel" alt="" src="book.svg">Зачётка</span><b>'+Session.done(s)+'/4</b></div>'+
+    return '<div class="booktitle"><span '+(modal?'id="modalHeading"':'')+'><img class="pixel" alt="" src="book.svg">Зачётка</span><b>'+Session.done(s)+'/'+Session.count+'</b></div>'+
       s.tasks.map((t,i)=>{
         const sub=subjects[t.id],earned=t.correct===2,now=i===s.target&&!earned;
         const dots='<span class="dots" aria-label="Правильных ответов '+t.correct+' из 2"><i class="'+(t.correct?'yes':'')+'"></i><i></i></span>';
@@ -116,7 +234,7 @@
   }
   dialog.addEventListener('close',()=>{
     if(dialog.open)return;
-    view='';paper=null;refresh();
+    view='';paper=null;if(!main.hidden)refresh();
     if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
     focusBefore=null;
   });
@@ -124,11 +242,12 @@
   $('help').onclick=()=> {
     modal('help','<h2 class="dialogtitle" id="modalHeading">Как играть</h2>'+
       '<div class="helpRow">'+icon('pin')+'<p>Ищи преподавателя по обстановке. Нажми на дверь, и студент сам пойдёт туда.</p></div>'+
-      '<div class="helpRow">'+icon('book')+'<p>Собери четыре зачёта. Для каждого нужны два верных ответа. После ошибки можно пересдать. В зачётке можно выбрать другой предмет.</p></div>'+
+      '<div class="helpRow">'+icon('book')+'<p>В быстрой игре найди четырёх преподавателей. В марафоне найди всех, кто ведёт пары у твоей подгруппы. Для зачёта нужны два верных ответа. После ошибки можно пересдать. В зачётке можно выбрать другой предмет.</p></div>'+
       '<div class="helpRow"><canvas id="helpCat" width="26" height="18"></canvas><p>Погладь рыжего кота у входа в каждом корпусе. За это он даст шпаргалку, которая уберёт два неверных варианта.</p></div>'+
       '<div class="helpRow">'+icon('clue')+'<p>Заблудился? Подсказка покажет нужный кабинет.</p></div>'+
-      '<p><small>С клавиатуры — стрелки и Enter, в вопросах — цифры 1–4. Прогресс хранится на этом устройстве.</small></p>'+
-      '<p><small>Мини-игра по мотивам расписания 11-А. Карта, персонажи и зачёты игровые.</small></p>'+
+      '<p><small>В начале 1000 очков. Ошибка стоит 50, подсказка — 20, каждый лишний кабинет — 10. За шпаргалку очки не снимаются. После финиша можно скопировать ссылку с маршрутом и счётом для друга.</small></p>'+
+      '<p><small>С клавиатуры — стрелки и Enter, в вопросах — цифры 1–4.</small></p>'+
+      '<p><small>Предметы и преподаватели — из расписания группы. Кабинеты и зачёты игровые. Прогресс хранится на устройстве. В ссылке на вызов будут группа, язык, режим, код маршрута и счёт.</small></p>'+
       action('close','Понятно'));
     Pixels.cat($('helpCat').getContext('2d'),11,17);
   };
@@ -136,11 +255,13 @@
     return '<button type="button" class="call gold" data-act="'+id+'">'+safe(text)+icon(sym)+'</button>';
   }
   function newGame(){
+    if(duel){if(dialog.open)dialog.close();switchTo(Session);return}
     const round=s.round+1;s=Session.fresh(round);save();quiet();
     if(dialog.open)dialog.close();
     refresh();fx('clue');
   }
   $('new').onclick=()=>{
+    if(duel){switchTo(Session);return}
     if(full())return newGame();
     modal('new','<h2 id="modalHeading" class="dialogtitle">Начать заново?</h2><p>Текущая зачётка обнулится. В новом раунде изменятся предметы или кабинеты.</p>'+
       action('restart','Новый раунд','retry')+'<button class="call" data-act="close">Продолжить игру</button>');
@@ -169,7 +290,7 @@
   }
   function idle(){
     clearTimeout(blink);
-    if(route||dialog.open||document.hidden)return;
+    if(main.hidden||route||dialog.open||document.hidden)return;
     const [x,y]=position();paint(x,y,0,x<=120);
     if(reduce())return;
     blink=setTimeout(()=>{
@@ -207,7 +328,7 @@
   function stop(){
     if(frame)cancelAnimationFrame(frame);
     frame=0;route=null;clearTimeout(blink);
-    if(rendered===s.building){const [x,y]=position();paint(x,y,0,x<=120)}
+    if(s&&rendered===s.building){const [x,y]=position();paint(x,y,0,x<=120)}
   }
   function visitBuilding(b){
     if(s.building===b)return;
@@ -316,7 +437,7 @@
     const sub=subjects[t.id];
     if(a.complete){
       fx('stamp');
-      modal('stamp','<div class="endcard"><div class="tag">Зачёт '+Session.done(s)+' из 4</div>'+
+      modal('stamp','<div class="endcard"><div class="tag">Зачёт '+Session.done(s)+' из '+Session.count+'</div>'+
         '<h2 id="modalHeading">Есть печать!</h2><div class="receipt"><strong>'+safe(sub.name)+'</strong>'+safe(sub.teacher)+
         '<div><span class="stamp">Зачтено</span></div></div><p>'+(a.finished?'Последний зачёт получен!':
           'Дальше — '+safe(subjects[task().id].teacher)+'. Корпус '+(roomOf().building+1)+'.')+'</p>'+
@@ -341,17 +462,37 @@
   function finish(){
     if(!full())return;
     const title=s.errors?'Сессия закрыта!':'Без единой ошибки!';
+    const max=Session.count*2,points=Session.score(s);
+    const gameResult=duel?(points===duel.points?'Ничья!':points>duel.points?'Ты выиграл!':'Соперник впереди.')+' '+points+' против '+duel.points+'.':
+      points+' из 1000 очков';
     modal('finish','<div class="endcard"><canvas id="win" aria-hidden="true" width="82" height="42"></canvas>'+
-      '<div class="tag">Все четыре зачёта получены</div><h2 id="modalHeading">'+title+'</h2>'+
-      '<p>Зачётку в рюкзак, будильник на паузу.</p><div class="stats">'+
-      '<span><b>8 из '+(8+s.errors)+'</b>Верно</span><span><b>'+s.visits.length+'/12</b>Кабинеты</span>'+
+      '<div class="tag">'+Session.group+' · Все зачёты получены</div><h2 id="modalHeading">'+title+'</h2>'+
+      '<p class="resultScore">'+gameResult+'</p><div class="stats">'+
+      '<span><b>'+max+' из '+(max+s.errors)+'</b>Верно</span><span><b>'+s.visits.length+'/12</b>Кабинеты</span>'+
       '<span><b>'+s.cats.filter(Boolean).length+'/2</b>Коты</span></div>'+
-      action('restart','Сыграть ещё','retry')+'<button class="call" data-act="close">На карту</button></div>');
+      (s.legacy||location.protocol==='file:'?'':'<button class="call" data-act="challenge">'+icon('note')+'Скопировать вызов другу</button>'+
+       '<div id="copyMessage" aria-live="polite">Другу достанутся те же кабинеты и вопросы.</div>')+
+      action('restart',duel?'В свою игру':'Сыграть ещё','retry')+'<button class="linkButton" data-act="close">На карту</button></div>');
     const c=$('win').getContext('2d');Pixels.hero(c,32,38);Pixels.cat(c,55,38);
     for(let i=0;i<22;i++){
       c.fillStyle=['#ffe477','#78f7c5','#f393a5'][i%3];
       const x=(i*17+2)%82,y=i*11%31;
       if(x<21||x>44&&y<18||x>67)c.fillRect(x,y,2,2);
+    }
+  }
+  async function copyChallenge(){
+    if(!full()||s.legacy||view!=='finish')return;
+    const url=address(Session,{seed:s.seed,points:Session.score(s)}).href;
+    const msg=$('copyMessage');
+    try{
+      await navigator.clipboard.writeText(url);
+      msg.textContent='Ссылка скопирована. Отправь её одногруппнику.';
+    }catch(_){
+      if(!msg.isConnected)return;
+      msg.textContent='Выдели и скопируй ссылку';
+      const input=document.createElement('input');
+      input.readOnly=true;input.value=url;input.setAttribute('aria-label','Ссылка на вызов');
+      msg.append(input);input.focus();input.select();
     }
   }
   content.addEventListener('click',e=>{
@@ -362,6 +503,7 @@
     switch(button.dataset.act){
       case 'close':dialog.close();break;
       case 'finish':finish();break;
+      case 'challenge':copyChallenge();break;
       case 'restart':newGame();break;
       case 'note':
         if(view==='quiz'&&Session.useNote(s)){save();sight();quiz();fx('clue')}
@@ -371,6 +513,10 @@
   });
   document.addEventListener('keydown',e=>{
     if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return;
+    if(main.hidden){
+      if(e.key==='Escape'&&s&&!dialog.open)showGame();
+      return;
+    }
     if(dialog.open){
       if(view==='quiz'&&/^[1234]$/.test(e.key)){e.preventDefault();submit(+e.key-1)}
       return;
@@ -384,5 +530,5 @@
     if(current)index=Math.abs(dir)===1?index^1:(index+dir+6)%6;
     $('doors').children[index].focus();
   });
-  save();toggleSoundLabel();refresh();
+  toggleSoundLabel();start();
 })();

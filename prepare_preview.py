@@ -26,6 +26,8 @@ def prepare(root, appearance):
     subprocess.run(["git", "apply", str(HERE / "holiday-ui.patch")], cwd=root, check=True)
     shutil.copytree(HERE / "site" / "recess", site / "recess", dirs_exist_ok=True)
     shutil.copytree(HERE / "site" / "zachet", site / "zachet", dirs_exist_ok=True)
+    subprocess.run(["node", str(HERE / "tools" / "zachet-roster.cjs"),
+                    str(root / "data" / "groups"), str(site / "zachet" / "roster.js")], check=True)
     for filename in ("snow.js", "appearance-renderer.js", "winter.js", "whiteout.js", "winter.css",
                      "teacher-tools.js", "teacher-view.js", "teacher-tools.css"):
         shutil.copyfile(HERE / "site" / filename, site / filename)
@@ -98,6 +100,13 @@ def prepare(root, appearance):
         text = re.sub(r"""(['"])utgt-(?!(?:desk|appearance-preview-v4)['"])""", r"\1utgt-preview-", text)
         path.write_text(text, encoding="utf-8")
     app = site / "app.js"
+    # Refresh the link on group and language changes, not just on the first load.
+    toggle = '$("langSwitch").hidden = !!state.teacher;'
+    change(app, toggle, toggle + '''
+    if (!state.teacher && state.group) {
+      document.querySelector(".quest-entry").href = "zachet/?group=" + encodeURIComponent(state.group)
+        + "&lang=" + (lang() === "немецкий" ? "de" : "en");
+    }''')
     # A worker for / belongs to production. Installing the preview's own
     # nested registration for the first time is not an update of this page.
     change(app, '!!navigator.serviceWorker.controller, reloading = false;',

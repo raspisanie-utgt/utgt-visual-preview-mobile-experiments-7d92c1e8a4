@@ -411,16 +411,19 @@ const Pixels = (()=>{
   }
   function portrait(c,i){
     const {r,disk,box,sprite}=painter(c);
-    const [hair,glint,coat,bg]=[
+    // Fictional arcade avatars. Colours and silhouettes distinguish teachers.
+    const palette=[
       ['#573543','#a05942','#247b9e','#72cdd4'],['#773c30','#d87845','#783c6a','#f7b487'],
       ['#372939','#775055','#376bc1','#8bb7e9'],['#7d5640','#c99663','#336a67','#9edcbc'],
       ['#493147','#92584f','#9e354a','#e8a4ab'],['#874230','#db754c','#338568','#87cccc'],
       ['#403145','#845769','#6951ab','#b0adee'],['#895839','#dfa16a','#355e93','#8eb4dc']
-    ][i]||['#3c2541','#8f5446','#38528a','#82b0cc'];
+    ];
+    const [hair,glint]=palette[i%8],coat=palette[(i+3*Math.floor(i/8))%8][2];
+    const bg=palette[(i+5*Math.floor(i/8))%8][3];
     r(0,0,40,40,bg);
     for(let k=0;k<8;k++){r((k*17)%40,k*5,2,2,'#ffffff3e');r(0,36-k*3,40,1,'#fffbdd10')}
-    const short=[2,3,6].includes(i),specs=[0,3,4,6].includes(i);
-    if([1,4,5].includes(i)){disk(26,9,8,ink);disk(26,9,6,hair);r(25,4,4,2,glint)}
+    const short=[1,4,7,8,10,16,22,24].includes(i),specs=[0,1,3,7,9,12,17,19,21,22].includes(i);
+    if([0,5,11,13,14,18,23].includes(i)){disk(26,9,8,ink);disk(26,9,6,hair);r(25,4,4,2,glint)}
     box(8,10,24,short?14:23,hair);r(11,7,18,12,hair);
     const pal={'#':ink,h:hair,H:glint,C:coat,s:'#e68f68',S:'#ffc394',p:'#e17c70',W:'#fff5da'};
     sprite(4,4,pal,[
@@ -447,8 +450,10 @@ const Pixels = (()=>{
       for(const x of [12,22]){r(x,20,9,1,ink);r(x,25,9,1,ink);r(x,20,1,6,ink);r(x+8,20,1,6,ink)}
       r(20,21,3,1,ink);
     }
-    if(i===2){r(12,33,16,3,ice);r(18,33,4,7,'#e04e42')}
-    if(i===0||i===6)r(9,12,6,2,gold);
+    if([2,10,12,15,20,24].includes(i)){r(12,33,16,3,ice);r(18,33,4,7,'#e04e42')}
+    if([0,6,13,15,21].includes(i))r(9,12,6,2,gold);
+    if([1,8,16,22].includes(i)){r(16,25,10,2,hair);r(19,26,4,1,ink)}
+    if([4,7,10].includes(i)){r(14,28,12,2,hair);r(17,30,6,2,glint)}
   }
   function marker(c,x,y,state){
     const {r,dot,words}=painter(c);

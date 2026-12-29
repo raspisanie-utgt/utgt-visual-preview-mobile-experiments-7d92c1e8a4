@@ -1,12 +1,17 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {subjects,rooms}=require('../site/zachet/subjects.js');
-const game=require('../site/zachet/session.js');
+const path=require('node:path');
+const {rooms}=require('../site/zachet/subjects.js');
+const engine=require('../site/zachet/session.js');
+const {compile,pairs}=require('../tools/zachet-roster.cjs');
+const dir=path.resolve(process.env.UTGT_SOURCE||'source','data','groups');
+const groups=compile(dir);
+const game=engine.profile(groups,'11-А','en','quick');
 
 test('У каждого билета четыре разных варианта и объяснение',()=>{
   const texts=new Set();
-  for(const subject of subjects){
+  for(const subject of Object.values(engine.bank)){
     assert.ok(subject.questions.length>=3);
     for(const [text,a,b,c,d,why] of subject.questions){
       assert.ok(!texts.has(text));texts.add(text);
@@ -21,10 +26,10 @@ test('До кабинета нужно дойти. Ошибка меняет б�
   const s=game.fresh();
   assert.equal(game.answer(s,0),null);
   const t=s.tasks[0];
-  assert.equal(t.room,1);
+  assert.equal(rooms[t.room].building,0);
   game.arrive(s,t.room);
   const q=game.current(s);
-  assert.equal(q.choices[q.answer],subjects[t.id].questions[t.deck[0]][1]);
+  assert.equal(q.choices[q.answer],game.subjects[t.id].questions[t.deck[0]][1]);
   assert.ok(game.answer(s,q.answer).ok);
   const old=game.current(s);
   assert.equal(game.answer(s,(old.answer+1)%4).ok,false);
@@ -89,4 +94,93 @@ test('Повреждённое сохранение нельзя загрузи�
   const second=game.fresh();
   second.tasks[3].order=[3,3,2,1];
   assert.equal(game.valid(second),false);
+});
+
+test('Обе подгруппы и оба режима используют свой состав и проходят до последней печати',()=>{
+  const index=require(path.join(dir,'index.json'));
+  assert.deepEqual(Object.keys(groups),index.groups.map(g=>g.group));
+  const covered=new Set();
+  for(const [name,rows] of Object.entries(groups)){
+    for(const [,topic] of rows){
+      assert.ok(engine.bank[topic],name+' '+topic);
+      covered.add(topic);
+    }
+    for(const lang of ['en','de']){
+      const relevant=rows.filter(pair=>pair[1]!== (lang==='en'?'de':'en'));
+      const teachers=new Set(relevant.map(pair=>pair[0]));
+      for(const mode of ['quick','all']){
+        const g=engine.profile(groups,name,lang,mode);
+        const s=g.fresh(1,182045);
+        assert.equal(s.tasks.length,mode==='all'?teachers.size:4);
+        const seen=new Set();
+        for(const t of s.tasks){
+          const sub=g.subjects[t.id];
+          assert.ok(relevant.some(([person,code])=>person===sub.teacher&&code===sub.topic));
+          assert.ok(!seen.has(sub.teacher));seen.add(sub.teacher);
+          s.building=rooms[t.room].building;
+          g.arrive(s,t.room);
+          for(let j=0;j<2;j++){
+            const item=g.current(s);
+            assert.equal(item.choices[item.answer],sub.questions[t.deck[0]][1]);
+            assert.ok(g.answer(s,item.answer).ok);
+            assert.ok(g.valid(s));
+          }
+        }
+        if(mode==='all')assert.deepEqual(seen,teachers);
+        assert.equal(g.done(s),g.count);
+        assert.equal(g.score(s),1000);
+      }
+    }
+  }
+  assert.ok(covered.size>=60);
+});
+
+test('Отдельные преподаватели для двух языков, никаких выдуманных назначений',()=>{
+  const pair=pairs({subject:'Иностранный язык (английский) / Иностранный язык (немецкий)',
+    teacher:'Баякчан Л.А. / Хаменева И.И.'});
+  assert.deepEqual(pair,[['Баякчан Л.А.','en'],['Хаменева И.И.','de']]);
+  assert.ok(pair.every(([who,code])=>groups['21-С'].some(p=>p[0]===who&&p[1]===code)));
+  assert.equal(pairs({teacher:'',subject:'Разговоры о важном'}).length,0);
+  assert.throws(()=>pairs({teacher:'Хаменева И.И.',subject:'Иностранный язык (английский) / Иностранный язык (немецкий)'}));
+  assert.equal(engine.canonical(' 31a ',groups),'31-А');
+  assert.equal(engine.canonical('41–С',groups),'41-С');
+  assert.equal(engine.canonical('__proto__',groups),null);
+  assert.equal(engine.profile(groups,'51-А','en','quick'),null);
+});
+
+test('У разных групп, подгрупп и режимов раздельный прогресс',()=>{
+  const s=game.fresh();
+  game.arrive(s,s.tasks[0].room);
+  game.answer(s,game.current(s).answer);
+  assert.equal(s.tasks[0].correct,1);
+  for(const args of [['11-П','en','quick'],['11-А','de','quick'],['11-А','en','all']])
+    assert.equal(engine.profile(groups,...args).valid(s),false);
+  assert.equal(game.valid(JSON.parse(JSON.stringify(s))),true);
+});
+
+test('Ссылка повторяет маршрут и билеты независимо от номера раунда и порядка посещения',()=>{
+  const first=game.fresh(1,98452),second=game.fresh(7,98452);
+  assert.deepEqual(first.tasks,second.tasks);
+  game.arrive(first,first.tasks[0].room);
+  game.answer(first,(game.current(first).answer+1)%4);
+  first.tasks[0].hint=true;
+  const empty=rooms.findIndex((r,i)=>!r.building&&!first.tasks.some(t=>t.room===i));
+  game.arrive(first,empty);game.arrive(first,empty);
+  assert.equal(game.score(first),920);
+  for(const s of [first,second]){
+    game.arrive(s,s.tasks[1].room);
+    game.answer(s,game.current(s).answer);
+  }
+  assert.deepEqual(game.current(first),game.current(second));
+});
+
+test('Старая зачётка 11-А сохраняет печати, текущий билет и котов только у прежней группы',()=>{
+  const s={round:1,target:1,building:0,visits:[1,2],pos:[2,-1],notes:1,cats:[true,false],errors:0,
+    tasks:[0,1,3,4].map((id,i)=>({id,room:[1,2,7,10][i],correct:i?0:2,seen:i<2,hint:false,half:false,
+      order:[3,0,1,2],deck:i?[5,6,0,1,2,3,4]:[0,1,2,3,4]}))};
+  const moved=game.migrate(s);
+  assert.equal(game.done(moved),1);
+  assert.deepEqual(moved.cats,s.cats);
+  assert.equal(game.current(moved).text,engine.bank.math.questions[5][0]);
+  assert.equal(engine.profile(groups,'21-Д','en','quick').migrate(s),null);
 });
