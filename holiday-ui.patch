@@ -1,8 +1,8 @@
 diff --git a/site/app.js b/site/app.js
-index dba99be..693b7a8 100644
+index dba99be..96bfac2 100644
 --- a/site/app.js
 +++ b/site/app.js
-@@ -1096,6 +1096,83 @@
+@@ -1096,6 +1096,87 @@
        orderWarning(z) + ". Сверьте пары с распоряжением.") + "</div>";
    }
 
@@ -28,6 +28,10 @@ index dba99be..693b7a8 100644
 +  if (!Object.prototype.hasOwnProperty.call(breakLooks, breakLook)) breakLook = "director";
 +  var lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 +
++  function breakFile(ext) {
++    return "recess/" + breakLook + ext + (breakLook === "director" ? "?v=2" : "");
++  }
++
 +  function refreshBreakArt(replay) {
 +    var art = $("list").querySelector(".break-art");
 +    if (!art) return;
@@ -36,7 +40,7 @@ index dba99be..693b7a8 100644
 +    var still = lessMotion.matches || prefs.mode === "off" || prefs.holidays === false ||
 +      prefs.intensity === 0 || (navigator.connection && navigator.connection.saveData);
 +    var img = art.querySelector("img");
-+    var url = "recess/" + breakLook + (still ? "-still" : "") + ".webp";
++    var url = breakFile(still ? "-still.webp" : ".webp");
 +    art.disabled = !!still;
 +    art.setAttribute("aria-label", breakLooks[breakLook][2] + (still ? "" : ". Повторить анимацию"));
 +    if (!replay && img.getAttribute("src") === url) return;
@@ -63,7 +67,7 @@ index dba99be..693b7a8 100644
 +      '<select aria-label="Выбрать персонажа">' + looks.map(function (id, index) {
 +        return '<option value="' + id + '">' + (index + 1) + ' / ' + looks.length + ' · ' + lookNames[id] + '</option>';
 +      }).join("") + '</select><button type="button" aria-label="Следующий вариант">›</button>' +
-+      '<a href="recess/' + breakLook + '.gif" target="_blank" rel="noopener" aria-label="Открыть GIF в новой вкладке">GIF ↗</a></div>';
++      '<a href="' + breakFile(".gif") + '" target="_blank" rel="noopener" aria-label="Открыть GIF в новой вкладке">GIF ↗</a></div>';
 +    list.firstElementChild.dataset.breakKey = key;
 +    list.querySelector(".break-art").onclick = function () { refreshBreakArt(true); };
 +    var picker = list.querySelector(".break-picker"), select = picker.querySelector("select");
@@ -86,7 +90,7 @@ index dba99be..693b7a8 100644
    function draw(ag, z, date, schedule, now) {
      var g = state.group;
      document.title = "Расписание УТЖТ · " + g;
-@@ -1164,7 +1241,13 @@
+@@ -1164,7 +1245,13 @@
      $("infoBtn").classList.toggle("upd", !!upd);
      drawBase(ag, z, date, schedule);
 
@@ -101,7 +105,7 @@ index dba99be..693b7a8 100644
      $("list").removeAttribute("aria-busy");
      drawDayHead(ag, date, now);
      drawNextUp(ag, date, now);
-@@ -2570,7 +2653,8 @@
+@@ -2570,7 +2657,8 @@
      return day.then(function (today) {
        if (outdated(token)) return;
        var last = today.items[today.items.length - 1];
