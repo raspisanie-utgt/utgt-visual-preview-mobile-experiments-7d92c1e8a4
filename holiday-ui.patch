@@ -1,5 +1,5 @@
 diff --git a/site/app.js b/site/app.js
-index dba99be..1490ca8 100644
+index dba99be..38f48d6 100644
 --- a/site/app.js
 +++ b/site/app.js
 @@ -1096,6 +1096,87 @@
@@ -29,7 +29,7 @@ index dba99be..1490ca8 100644
 +  var lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 +
 +  function breakFile(ext) {
-+    return "recess/" + breakLook + ext + (breakLook === "director" ? "?v=3" : "");
++    return "recess/" + breakLook + ext + (breakLook === "director" ? "?v=4" : "");
 +  }
 +
 +  function refreshBreakArt(replay) {
