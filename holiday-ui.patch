@@ -1,5 +1,5 @@
 diff --git a/site/app.js b/site/app.js
-index dba99be..96bfac2 100644
+index dba99be..1490ca8 100644
 --- a/site/app.js
 +++ b/site/app.js
 @@ -1096,6 +1096,87 @@
@@ -17,7 +17,7 @@ index dba99be..96bfac2 100644
 +  }
 +
 +  var breakLooks = {
-+    director: ["Отдыхать!", "Это приказ", "Директор подпрыгивает с листом бумаги и машет рукой"],
++    director: ["Отдыхать!", "Это приказ", "Директор подпрыгивает, машет рукой и держит шуточный приказ с печатью в виде снежинки"],
 +    sketch: ["Я после", "последней пары", "Человечек с полей тетради скачет от радости"],
 +    cat: ["Будильник,", "пока!", "Рыжий кот машет лапой, будильник летит кувырком"],
 +    snowman: ["Рассыпаюсь", "от счастья!", "Снеговик подпрыгивает и снова собирается"],
@@ -29,7 +29,7 @@ index dba99be..96bfac2 100644
 +  var lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 +
 +  function breakFile(ext) {
-+    return "recess/" + breakLook + ext + (breakLook === "director" ? "?v=2" : "");
++    return "recess/" + breakLook + ext + (breakLook === "director" ? "?v=3" : "");
 +  }
 +
 +  function refreshBreakArt(replay) {
