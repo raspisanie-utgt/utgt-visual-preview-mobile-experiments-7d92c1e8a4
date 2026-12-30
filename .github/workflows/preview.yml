@@ -90,6 +90,9 @@ jobs:
       - name: Build static site
         run: python source/build_site.py
 
+      - name: Ensure preview remains out of search results
+        run: python tools/check-preview-noindex.py source/_site
+
       - name: Package small source archive for Claude (under 10 MB)
         shell: python
         run: |

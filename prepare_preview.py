@@ -38,6 +38,10 @@ def prepare(root, appearance):
     change(rules, "'utgt-ukhta-weather-v1'", "'utgt-ukhta-weather-preview-v1'")
 
     page = site / "index.html"
+    # The preview mirrors real timetable data. Keep it accessible by direct
+    # link but out of search results; never modify production robots/canonical.
+    for preview_page in (page, site / "privacy.html"):
+        change(preview_page, "<head>", '<head>\n  <meta name="robots" content="noindex,nofollow">')
     # Keep game code off the timetable's loading path.
     switch = '<label class="switch" id="langSwitch"'
     change(page, switch, '''<a class="quest-entry" href="zachet/">
