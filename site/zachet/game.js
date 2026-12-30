@@ -1,9 +1,8 @@
 /* The game runs separately from the timetable and never calls its network APIs. */
 (()=>{
   'use strict';
-  if(typeof Roster==='undefined'||typeof QuestEngine==='undefined'||typeof Pixels==='undefined'){
-    document.getElementById('loadError').hidden=false;return;
-  }
+  if(typeof Roster==='undefined'||typeof QuestEngine==='undefined'||!QuestEngine||
+     typeof Pixels==='undefined'||!getComputedStyle(document.documentElement).getPropertyValue('--base'))return;
   const {rooms}=Campus;
   const $=id=>document.getElementById(id);
   const icon=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>';
@@ -14,7 +13,19 @@
   const ctx=$('actors').getContext('2d'), scene=$('scene').getContext('2d');
   const dialog=$('dialog'),content=$('content'),main=document.querySelector('main');
   const uri=new URL(location.href),query=uri.searchParams;
+  // Keep the selected group and date when the player came from the timetable.
+  // A shared challenge or a third-party page must not change the back link.
+  if(document.referrer&&/^https?:$/.test(uri.protocol)){
+    const back=document.querySelector('header a'),home=new URL(back.href);
+    const from=new URL(document.referrer);
+    if(from.origin===home.origin&&(from.pathname===home.pathname||from.pathname===home.pathname+'index.html')){
+      back.href=from.href;
+    }
+  }
+  // Use memory only if storage is unavailable. A cached successful read
+  // would hide a newer save made by another tab.
   const memory=new Map();
+  let lastSave=null,personal=null;
   let s,Session,subjects,duel=null,choice={},sound=false,ac,frame=0,route=null,blink=0,tip=0,focusBefore=null,view='',paper=null,rendered=-1;
   let lit=null;
   function read(k){
@@ -22,21 +33,49 @@
     try{return localStorage.getItem(k)}catch(_){return null}
   }
   function keep(k,value){
-    memory.set(k,value);
-    try{localStorage.setItem(k,value)}catch(_){$('temporary').hidden=false}
+    try{localStorage.setItem(k,value);memory.delete(k)}
+    catch(_){memory.set(k,value);$('temporary').hidden=false}
   }
   function parsed(k){
     try{return JSON.parse(read(k))}catch(_){return null}
   }
-  const gameKey=(engine,challenge)=>prefix+':'+engine.key+(challenge?':challenge':'');
+  const gameKey=(engine,challenge)=>prefix+':'+engine.key+(challenge?':challenge:'+challenge.seed.toString(36):'');
   function stored(engine,challenge){
-    const val=parsed(gameKey(engine,challenge));
+    const val=parsed(gameKey(engine,challenge))||
+      (challenge?parsed(gameKey(engine,null)+':challenge'):null);
     if(engine.valid(val)&&(!challenge||val.seed===challenge.seed))return val;
     return !challenge&&!val?engine.migrate(parsed(legacy)):null;
   }
-  function save(){
-    if(s)keep(gameKey(Session,duel),JSON.stringify(s));
+  function syncSave(){
+    if(!s)return false;
+    const raw=read(gameKey(Session,duel));
+    if(!raw||raw===lastSave)return false;
+    let update;
+    try{update=JSON.parse(raw)}catch(_){return false}
+    if(!Session.valid(update)||(duel&&duel.seed!==update.seed))return false;
+    stop();quiet();
+    if(dialog.open)dialog.close();
+    view='';paper=null;s=update;lastSave=raw;
+    if(main.hidden)updateChoice();
+    else{
+      refresh();
+      tell('Зачётка обновлена','Продолжаем с того же места, что и в другой вкладке.',true);
+    }
+    return true;
   }
+  function save(){
+    // The storage event may still be queued when a background tab resumes.
+    if(syncSave())return false;
+    const raw=JSON.stringify(s);
+    if(raw!==lastSave)keep(gameKey(Session,duel),raw);
+    lastSave=raw;
+    return true;
+  }
+  window.addEventListener('storage',e=>{
+    if(s&&e.key===gameKey(Session,duel))syncSave();
+    else if(main.hidden&&e.key?.startsWith(prefix+':'))updateChoice();
+  });
+  window.addEventListener('pageshow',syncSave);
   function address(engine,challenge){
     const next=new URL(location.href);
     next.search='';next.hash='';
@@ -53,12 +92,15 @@
     if(!engine)return;
     stop();quiet();
     Session=engine;subjects=engine.subjects;duel=challenge;
+    lastSave=read(gameKey(engine,challenge));
     s=stored(engine,challenge)||engine.fresh(1,challenge?.seed);
-    if(!duel)keep(prefix+':profile',engine.key);
+    if(!duel){personal=engine;keep(prefix+':profile',engine.key)}
     if(location.protocol!=='file:'){
       try{history.replaceState(null,'',address(engine,challenge))}catch(_){}
     }
-    save();
+    // Do not fill storage with unopened, untouched challenges.
+    if(!challenge||lastSave||s.visits.length||s.cats.some(Boolean)||s.tasks.some(t=>t.hint))save();
+    $('inviteError').hidden=true;
     $('duelInfo').textContent=duel?'Цель — больше '+duel.points+' из 1000 очков.':'';
     if(duel?.points===1000)$('duelInfo').textContent='Повтори идеальный результат — 1000 очков.';
     showGame();
@@ -122,22 +164,29 @@
     }
   };
   $('badge').onclick=()=>main.hidden?showGame():setup(Session.group,Session.lang,Session.mode);
-  $('leave').onclick=()=>switchTo(Session);
+  function leaveChallenge(){
+    if(dialog.open)dialog.close();
+    switchTo(personal||Session);
+  }
+  $('leave').onclick=leaveChallenge;
   sound=read(soundKey)==='on';
   function start(){
     const [prev,prevLang,prevMode]=(read(prefix+':profile')||'').split(':');
     const getGroup=value=>QuestEngine.canonical(value,Roster);
+    personal=QuestEngine.profile(Roster,prev,prevLang,prevMode);
     const group=query.has('group')?getGroup(query.get('group')):
       getGroup(prev)||getGroup(read('utgt-preview-group'))||getGroup(read('utgt-preview-home-group'));
     const lang=['en','de'].includes(query.get('lang'))?query.get('lang'):
       group===prev&&prevLang==='de'?'de':group===prev&&prevLang==='en'?'en':
         read('utgt-preview-lang')==='немецкий'?'de':'en';
     const mode=(query.get('mode')||(group===prev?prevMode:null))==='all'?'all':'quick';
-    const run=query.get('run'),seed=parseInt(run,36),points=Number(query.get('points'));
-    const challenge=group&&/^[a-z0-9]{1,7}$/.test(run||'')&&seed>0&&seed<=0xffffffff&&
-      Number.isInteger(points)&&points>=0&&points<=1000?{seed,points}:null;
+    const hasInvite=query.has('run')||query.has('points');
+    const challenge=hasInvite?QuestEngine.invitation(query,Roster):null;
     const engine=group&&QuestEngine.profile(Roster,group,lang,mode);
-    if(!engine||query.get('pick')==='1')setup(group,lang,mode);
+    if(hasInvite&&!challenge){
+      $('inviteError').hidden=false;
+      setup(getGroup(prev)||group,personal?.lang||lang,personal?.mode||mode);
+    }else if(!engine||query.get('pick')==='1')setup(group,lang,mode);
     else switchTo(engine,challenge);
   }
   function toggleSoundLabel(){
@@ -215,7 +264,7 @@
   function choose(i){
     if(!Session.selectTask(s,i))return;
     if(dialog.open)dialog.close();
-    stop();quiet();save();refresh();fx('door');
+    stop();quiet();if(!save())return;refresh();fx('door');
   }
   function quiet(){clearTimeout(tip);$('bubble').hidden=true;}
   function tell(title,text,above=false){
@@ -255,13 +304,13 @@
     return '<button type="button" class="call gold" data-act="'+id+'">'+safe(text)+icon(sym)+'</button>';
   }
   function newGame(){
-    if(duel){if(dialog.open)dialog.close();switchTo(Session);return}
-    const round=s.round+1;s=Session.fresh(round);save();quiet();
+    if(duel)return leaveChallenge();
+    const round=s.round+1;s=Session.fresh(round);if(!save())return;quiet();
     if(dialog.open)dialog.close();
     refresh();fx('clue');
   }
   $('new').onclick=()=>{
-    if(duel){switchTo(Session);return}
+    if(duel)return leaveChallenge();
     if(full())return newGame();
     modal('new','<h2 id="modalHeading" class="dialogtitle">Начать заново?</h2><p>Текущая зачётка обнулится. В новом раунде изменятся предметы или кабинеты.</p>'+
       action('restart','Новый раунд','retry')+'<button class="call" data-act="close">Продолжить игру</button>');
@@ -332,7 +381,7 @@
   }
   function visitBuilding(b){
     if(s.building===b)return;
-    stop();quiet();s.building=b;save();refresh();fx('door');
+    stop();quiet();s.building=b;if(!save())return;refresh();fx('door');
   }
   $('b0').onclick=()=>visitBuilding(0);
   $('b1').onclick=()=>visitBuilding(1);
@@ -371,7 +420,7 @@
     const t=task(),r=roomOf();
     if(s.building!==r.building)return visitBuilding(r.building);
     if(t.hint||t.seen)return walk(t.room);
-    stop();quiet();t.hint=true;save();refresh();fx('clue');
+    stop();quiet();t.hint=true;if(!save())return;refresh();fx('clue');
   }
   $('hint').onclick=hint;$('hintMobile').onclick=hint;
   const emptyLines=[
@@ -384,7 +433,8 @@
   ];
   function enter(id){
     const i=Session.arrive(s,id);
-    save();refresh();fx('door');
+    if(!save())return;
+    refresh();fx('door');
     if(i===-1){
       let r=roomOf(),near='Ищи в корпусе '+(r.building+1)+'.';
       if(r.building===s.building){
@@ -405,12 +455,13 @@
   $('cat').onclick=()=>{
     stop();idle();
     if(Session.cat(s)){
-      save();refresh();fx('cat');
+      if(!save())return;
+      refresh();fx('cat');
       tell('Мяу! +1 шпаргалка','В билете нажми «50/50». Два неверных ответа исчезнут.',true);
     }else tell('Мур-р-р…','Этот кот уже помог. Пусть поспит.',true);
   };
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){stop();quiet()}else idle();
+    if(document.hidden){stop();quiet()}else if(!syncSave())idle();
   });
   if(motion.addEventListener)motion.addEventListener('change',()=>{stop();idle()});
   // Tickets
@@ -433,7 +484,9 @@
     if(view!=='quiz'||!paper)return;
     const q=paper,t=task(),a=Session.answer(s,slot);
     if(!a)return;
-    paper=null;save();sight();
+    paper=null;
+    if(!save())return;
+    sight();
     const sub=subjects[t.id];
     if(a.complete){
       fx('stamp');
@@ -506,7 +559,7 @@
       case 'challenge':copyChallenge();break;
       case 'restart':newGame();break;
       case 'note':
-        if(view==='quiz'&&Session.useNote(s)){save();sight();quiz();fx('clue')}
+        if(view==='quiz'&&Session.useNote(s)&&save()){sight();quiz();fx('clue')}
         break;
       case 'next':if(view==='reply')quiz();break;
     }
@@ -531,4 +584,5 @@
     $('doors').children[index].focus();
   });
   toggleSoundLabel();start();
+  document.documentElement.dataset.questReady='1';
 })();

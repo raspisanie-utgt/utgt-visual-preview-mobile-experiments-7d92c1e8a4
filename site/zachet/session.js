@@ -2,6 +2,7 @@
    imply that the teacher will be in a particular room in the game. */
 const QuestEngine = (()=>{
   'use strict';
+  if(typeof module==='undefined'&&(typeof Campus==='undefined'||typeof Specialties==='undefined'))return null;
   const base=typeof module==='undefined'?Campus:require('./subjects.js');
   const extra=typeof module==='undefined'?Specialties:require('./specialties.js');
   const {rooms}=base;
@@ -33,6 +34,15 @@ const QuestEngine = (()=>{
     const str=String(value||'').trim().toUpperCase().replace(/[–—−‑]/g,'-').replace(/\s/g,'')
       .replace(/^(\d\d)-?([A-ZА-Я])$/,(_,n,a)=>n+'-'+({A:'А',V:'В',B:'В',C:'С',S:'С',L:'Л',D:'Д',P:'П'}[a]||a));
     return Object.hasOwn(roster,str)?str:null;
+  }
+  function invitation(params,roster){
+    if(!['group','lang','mode','run','points'].every(k=>params.getAll(k).length===1)||
+       !canonical(params.get('group'),roster)||!['en','de'].includes(params.get('lang'))||
+       !['quick','all'].includes(params.get('mode')))return null;
+    const run=params.get('run'),score=params.get('points');
+    if(!/^[a-z0-9]{1,7}$/.test(run)||!/^(0|[1-9]\d{0,3})$/.test(score))return null;
+    const seed=parseInt(run,36),points=Number(score);
+    return uint(seed)&&points<=1000&&points%10===0?{seed,points}:null;
   }
   function profile(roster,group,lang,mode){
     if(!Object.hasOwn(roster,group)||!['en','de'].includes(lang)||!['quick','all'].includes(mode))return null;
@@ -96,7 +106,10 @@ const QuestEngine = (()=>{
       const t=s.tasks[s.target];
       const subject=subjects[t.id], [text,...a]=subject.questions[t.deck[0]];
       const choices=t.order.map(n=>a[n]);
-      const remove=t.half?t.order.filter(n=>n!==0).slice(0,2).map(n=>t.order.indexOf(n)):[];
+      // Pick distractors by identity, not screen position. The same ticket
+      // must keep its two remaining choices across reloads and challenges.
+      const remove=t.half?shuffle([1,2,3],random(Math.imul(s.seed,2654435761)+t.room*31+t.deck[0]*701))
+        .slice(0,2).map(id=>t.order.indexOf(id)):[];
       return {text,choices,remove,answer:t.order.indexOf(0),explanation:a[4]};
     }
     function useNote(s) {
@@ -156,6 +169,6 @@ const QuestEngine = (()=>{
     return {fresh,done,arrive,cat,selectTask,current,useNote,answer,valid,migrate,score,
       group,lang,mode,subjects,count,key,staffSize:staff.size};
   }
-  return {profile,canonical,bank};
+  return {profile,canonical,invitation,bank};
 })();
 if(typeof module!=='undefined')module.exports=QuestEngine;

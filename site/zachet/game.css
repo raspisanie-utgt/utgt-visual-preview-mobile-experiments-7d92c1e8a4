@@ -113,6 +113,7 @@ dialog .call.gold{border:0}
 .opt{display:flex;gap:12px;align-items:center;border:1px solid #47608a;border-radius:12px;background:#142544;text-align:left;width:100%;padding:10px 13px;min-height:51px;line-height:1.23;font-size:16px;font-weight:620}
 .opt b{display:grid;place-items:center;min-width:28px;height:28px;font-size:14px;font-weight:800;border-radius:7px;background:#2c436e;color:#b9d1ff}
 .opt>span{flex:1}
+.quiz-dialog [data-act="next"]{scroll-margin-block-end:12px}
 .opt.no{background:#592e44;border-color:#ee8395;color:#ffdaec}
 .opt.yes{background:#154f45;border-color:#64e7ab;color:#caffdf}
 .opt.yes b{background:#2b7663;color:#b8ffdc}
@@ -194,6 +195,8 @@ dialog.book-dialog p{padding:6px 19px 16px;color:#66523e;font-size:14px}
   dialog{padding:19px;border-radius:17px}
   .opt{font-size:15px;min-height:47px}
   .question{font-size:18px}
+  .stats b{font-size:clamp(14px,4.4vw,19px)}
+  .stats span{padding-inline:6px;min-width:0;overflow-wrap:anywhere}
 }
 @media(max-width:370px){
   .shell{padding-inline:8px}
@@ -206,7 +209,7 @@ dialog.book-dialog p{padding:6px 19px 16px;color:#66523e;font-size:14px}
   .course .name{font-size:14px}
 }
 @media(max-width:780px) and (max-height:750px){
-  .shell{max-width:clamp(335px,calc(100svh - 265px),468px);padding-top:calc(7px + env(safe-area-inset-top))}
+  .shell{max-width:clamp(335px,calc(100svh - 314px),456px);padding-top:calc(7px + env(safe-area-inset-top))}
   main{gap:9px}header{padding-bottom:9px}
   .person canvas{width:41px;height:41px}.who .tag{font-size:9px}.who h2{font-size:17px}.who p{font-size:12px}
   .mission{padding:8px 12px 10px}.detail{margin:6px 0 0;font-size:13px}
@@ -225,9 +228,9 @@ dialog.book-dialog p{padding:6px 19px 16px;color:#66523e;font-size:14px}
   #instruction{display:none}
   .mobileTools .call{min-height:43px}
 }
-@media(max-height:500px) and (min-width:620px){
+@media(max-height:500px) and (min-width:540px){
   body{align-items:center}
-  .shell{margin:auto;display:grid;grid-template-columns:minmax(0,max(255px,calc(100svh - 99px))) minmax(0,1fr);
+  .shell{margin:auto;display:grid;grid-template-columns:minmax(0,min(45vw,max(248px,calc(100svh - 99px)))) minmax(0,1fr);
    grid-template-areas:'map head' 'map mission' 'map tools' 'map foot';gap:9px 18px;align-items:center;
    padding:7px 12px;max-width:850px;width:min(100%,calc(100svh + 368px))}
   main{display:contents}
@@ -245,7 +248,7 @@ dialog.book-dialog p{padding:6px 19px 16px;color:#66523e;font-size:14px}
   .person{gap:11px}
   .mobileTools .call svg{width:17px}
 }
-@media(max-height:355px) and (min-width:620px){
+@media(max-height:355px) and (min-width:540px){
   #instruction{display:none}
   .who .tag{display:none}
   .shell{gap:6px 12px}
@@ -295,6 +298,7 @@ dialog.book-dialog p{padding:6px 19px 16px;color:#66523e;font-size:14px}
   background:#20355b;color:#ecf6ff;border:1px solid #475f8f;border-radius:13px}
 #duel strong{color:var(--gold)}#duel button{color:var(--aqua);margin-left:auto}
 #loadError a{color:var(--aqua);text-decoration:underline}
+#inviteError,#loadError{margin:12px 0;padding:12px;border:1px solid #76624a;border-radius:12px;background:#322d34;color:#ffe1a3;font-size:15px}
 .marathon main>.ledger .course{min-height:44px;padding-block:6px;gap:7px}
 .marathon main>.ledger .book-tip{display:none}
 .marathon .course .name{font-size:14px}
@@ -356,7 +360,7 @@ dialog.book-dialog p{padding:6px 19px 16px;color:#66523e;font-size:14px}
 @media(max-height:650px) and (max-width:780px){
   .poster{display:none}.settings button[data-mode]{padding:6px 0}
 }
-@media(max-height:500px) and (min-width:620px){
+@media(max-height:500px) and (min-width:540px){
   .shell:has(#picker:not([hidden])){display:block;width:min(100%,720px)}
   .shell:has(#picker:not([hidden])) header{padding-bottom:10px}
   #picker{max-width:480px;margin:auto;display:block}
@@ -367,4 +371,30 @@ dialog.book-dialog p{padding:6px 19px 16px;color:#66523e;font-size:14px}
   #duel{grid-column:1/-1;margin:0;font-size:13px}
   #badge{min-height:34px;padding-inline:6px;font-size:13px}
   header:has(#badge:not([hidden])) h1{font-size:16px}
+  dialog.quiz-dialog{width:min(94vw,740px);padding:12px 16px}
+  .quiz-dialog #content{display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:9px;align-items:center}
+  .quiz-dialog .modalhead{padding-right:0;gap:11px;min-width:0}
+  .quiz-dialog .modalhead canvas{width:37px;height:37px;flex-shrink:0}
+  .quiz-dialog .modalhead h2{font-size:16px}
+  .quiz-dialog .modalhead p{font-size:12px}
+  .quiz-dialog .quizline{margin:0;padding:0 40px 0 0;gap:8px;border:0}
+  .quiz-dialog #dismiss{top:10px;right:9px}
+  .quiz-dialog .question,.quiz-dialog .answers,.quiz-dialog #reply{grid-column:1/-1}
+  .quiz-dialog .question{font-size:16px;margin:9px 0}
+  .quiz-dialog .answers{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .quiz-dialog .opt{font-size:14px;min-height:44px;padding:7px;gap:7px;min-width:0}
+  .quiz-dialog .opt span{overflow-wrap:anywhere;min-width:0}
+}
+@media(max-height:500px) and (min-width:540px) and (max-width:619px){
+  .shell{padding-inline:7px;column-gap:10px}
+  header{gap:4px}header .icon{width:32px}
+  header:has(#badge:not([hidden])) h1{font-size:15px}
+  .mission{padding:9px}
+  .mobileTools{gap:6px}
+  .mobileTools .call{gap:3px;padding-inline:3px}
+  .who h2{font-size:16px}
+  .footer button{font-size:12px}
+}
+@media(min-height:751px) and (max-height:840px) and (max-width:780px){
+  .shell{max-width:min(510px,calc(100svh - 360px))}
 }

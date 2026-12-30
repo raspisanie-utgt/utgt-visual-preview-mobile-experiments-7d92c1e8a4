@@ -63,6 +63,26 @@ test('Кот помогает один раз в каждом корпусе. 50
   assert.equal(loaded.notes,1);
 });
 
+test('50/50 не выдаёт ответ позицией, и два оставшихся варианта не меняются при загрузке',()=>{
+  const visible=[0,0,0,0], incorrect=[0,0,0,0];
+  for(let seed=1;seed<=256;seed++){
+    const s=game.fresh(1,seed);
+    game.arrive(s,s.tasks[0].room);
+    game.cat(s);
+    assert.ok(game.useNote(s));
+    const q=game.current(s);
+    assert.equal(new Set(q.remove).size,2);
+    assert.ok(!q.remove.includes(q.answer));
+    assert.deepEqual(game.current(JSON.parse(JSON.stringify(s))),q);
+    for(let i=0;i<4;i++)if(!q.remove.includes(i)){
+      visible[i]++;
+      if(q.answer!==i)incorrect[i]++;
+    }
+  }
+  assert.ok(visible.every(n=>n>0&&n<256));
+  assert.ok(incorrect.every(n=>n>0));
+});
+
 test('Кабинеты не пересекаются и раунд можно пройти в любом порядке',()=>{
   for(let n=1;n<=40;n++){
     const s=game.fresh(n);
@@ -156,6 +176,29 @@ test('У разных групп, подгрупп и режимов разде�
   for(const args of [['11-П','en','quick'],['11-А','de','quick'],['11-А','en','all']])
     assert.equal(engine.profile(groups,...args).valid(s),false);
   assert.equal(game.valid(JSON.parse(JSON.stringify(s))),true);
+});
+
+test('Вызов сам задаёт группу, подгруппу, режим, маршрут и счёт, в том числе нулевой',()=>{
+  const ref='group=31-А&lang=de&mode=all&run=zz&points=0';
+  const parse=query=>engine.invitation(new URLSearchParams(query),groups);
+  assert.deepEqual(parse(ref),{seed:1295,points:0});
+  assert.deepEqual(parse(ref.replace('points=0','points=1000')),{seed:1295,points:1000});
+  for(const name of ['group','lang','mode','run','points']){
+    const params=new URLSearchParams(ref);
+    params.append(name,params.get(name));
+    assert.equal(parse(params),null);
+    params.delete(name);
+    assert.equal(parse(params),null);
+  }
+  for(const value of ['','-1','1e2','7','1010','9.5',' 80','0x64'])
+    assert.equal(parse(ref.replace('points=0','points='+value)),null);
+  for(const value of ['','0','zzzzzzz','?','-8'])
+    assert.equal(parse(ref.replace('run=zz','run='+value)),null);
+  for(const invalid of ['group=91-Ф','mode=wrong','lang=es']){
+    const params=new URLSearchParams(ref);
+    params.set(...invalid.split('='));
+    assert.equal(parse(params),null);
+  }
 });
 
 test('Ссылка повторяет маршрут и билеты независимо от номера раунда и порядка посещения',()=>{
